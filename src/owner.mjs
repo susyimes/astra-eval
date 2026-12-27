@@ -45,13 +45,15 @@ export function ownerPage(data) {
   const script='const study='+embedded(data)+';\n'+readFileSync(join(ROOT,'src','owner-ui.js'),'utf8')
   return page('本人反馈',shell,script,'owner')
 }
-export function provisionOwner(dir,m,rows,real) {
+export function provisionOwner(dir,m,rows,real,readOnly=false) {
   const folder=join(dir,'owner')
   const identity=hash([hash(m),rows.map(r=>[r.id,r.astra?.ok?hash(r.astra):null,r.direct?.ok?hash(r.direct):null]),real]).slice(0,32)
   const file=join(folder,identity+'.seed.json')
+  if(readOnly) ensure(existsSync(file),'Owner seed missing')
   if (!existsSync(file)) save(file,{seed:randomBytes(24).toString('hex')})
   const {map,data}=ownerSet(m,rows,real,read(file).seed)
   const mapFile=join(folder,data.packetId+'.json')
+  if(readOnly) ensure(existsSync(mapFile),'Owner map missing')
   if (!existsSync(mapFile)) save(mapFile,map)
   else ensure(hash(read(mapFile))===hash(map),'Owner packet mismatch')
   return ownerPage(data)

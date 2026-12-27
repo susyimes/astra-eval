@@ -221,3 +221,49 @@ test('sensitivity check verifies complete coverage, reverse ordering and separat
   const summary=buildReport(dir)
   assert.match(readFileSync(summary.file,'utf8'),/复查时间统一/)
 })
+
+test('read-only verification checks report freshness, terminal cases and opposite presentation orders',async t=>{
+  const {verifyReport}=await import('../src/report.mjs')
+  const {writeFileSync,unlinkSync,existsSync}=await import('node:fs')
+  const dir=dirFor(t),manifest=m()
+  await runTrials(dir,manifest,engine,{log:()=>{}})
+  assert.throws(()=>verifyReport(dir),/seed missing/)
+  assert.equal(existsSync(join(dir,'owner')),false)
+  buildReport(dir)
+  assert.equal(verifyReport(dir).complete,false)
+  for(const n of [1,2]){
+    const tag='valid'+n,packet=join(dir,tag+'.json')
+    issuePacket(dir,tag,packet,{seed:'fixed',reverse:n===2})
+    const vote=validVote(read(packet))
+    vote.items[0].why+=' '+n
+    accept(dir,tag,'judge-'+n,vote)
+  }
+  assert.throws(()=>verifyReport(dir),/stale/)
+  buildReport(dir)
+  const full=verifyReport(dir)
+  assert.equal(full.complete,true)
+  assert.equal(full.studies[0].reversed,2)
+  writeFileSync(join(dir,'owner.html'),'stale')
+  assert.throws(()=>verifyReport(dir),/owner.html/)
+  buildReport(dir)
+  unlinkSync(join(dir,'summary.json'))
+  assert.throws(()=>verifyReport(dir),/summary.json/)
+  assert.equal(existsSync(join(dir,'summary.json')),false)
+})
+
+test('selected examples cannot silently outlive their answers and reviews',async t=>{
+  const dir=dirFor(t),manifest=m()
+  await runTrials(dir,manifest,engine,{log:()=>{}})
+  const row=evaluate(dir).stats.rows[0]
+  const {basename}=await import('node:path')
+  const record={study:basename(dir),id:row.id,digest:hash([manifest.caseHash,row.astra,row.direct,row.votes]),
+    label:'复测后',title:'抽查结论',text:'限制证据范围',note:'一份记录'}
+  const editor=join(dir,'editor.json')
+  save(editor,{diagnostics:[record]})
+  const file=buildReport(dir).file
+  assert.match(readFileSync(file,'utf8'),/抽查结论/)
+  const packet=join(dir,'test.json')
+  issuePacket(dir,'judged',packet)
+  accept(dir,'judged','later',validVote(read(packet)))
+  assert.throws(()=>buildReport(dir),/Example no longer/)
+})

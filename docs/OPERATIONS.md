@@ -136,6 +136,14 @@ node src/cli.mjs report --run pilot --probes small --duels version-check
 {"probes":["small"],"duels":["version-check"],"also":[]}
 ```
 
+### 验证已生成的报告
+
+```powershell
+node src/cli.mjs verify --run pilot
+```
+
+参数与 `report` 一致。只读核对已保存的 HTML、反馈页和摘要是否可以通过本机记录与当前代码逐字重建，并检查题目是否有终态、双方交卷的题目是否都有双评且展示顺序反转。更新反馈、答卷或模板后需先重新生成报告。诊断中的直答仍引用原始成绩。返回的 `complete` 只说明实验记录齐备，超时仍属于有终态的失败。它无法替代对本人真实收益、评审实际独立性和现场证据来源的判断。
+
 ### 本人反馈
 
 打开 `runs/pilot/owner.html` 后，选择会保留在当前浏览器本机存储中。如果浏览器不允许本地存储，请在关闭页面前导出。主持人可以通过 `editor.json` 的 `real` 提供一组只有 `when` 和 `text` 的中性判断摘述，供本人确认是否看到及实际影响。模拟偏好与实际反馈分别保存。

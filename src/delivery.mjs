@@ -1,5 +1,6 @@
+import { median } from './stats.mjs'
 import { ensure } from './core.mjs'
-import { esc as e } from './page.mjs'
+import { esc as e,fmt } from './page.mjs'
 
 // Preserve all attempts in the denominator. The slider never reruns a model.
 // Analytic cutoffs describe completed decisions only, without interpreting their quality.
@@ -11,6 +12,29 @@ export function deliveryAt(rows,seconds) {
   return {n:rows.length,astra:byArm('astra'),direct:byArm('direct'),
     both:rows.filter(r=>timely(r,'astra') && timely(r,'direct')).length,
     pending:rows.filter(r=>!r.astra || !r.direct).length}
+}
+
+export function pairedAttention(rows) {
+  const both=rows.filter(r=>r.astra?.ok&&r.direct?.ok)
+  const count=(a,d)=>both.filter(r=>r.astra.decision.notify===a && r.direct.decision.notify===d).length
+  const visible=(row,key)=>{
+    const d=row[key].decision
+    return Array.from(d.headline+d.summary).length
+  }
+  return {n:both.length,bothNotify:count(true,true),bothQuiet:count(false,false),
+    onlyAstra:count(true,false),onlyDirect:count(false,true),
+    astraLength:median(both.map(r=>visible(r,'astra'))),
+    directLength:median(both.map(r=>visible(r,'direct'))),
+    lengthDelta:median(both.map(r=>visible(r,'astra')-visible(r,'direct')))}
+}
+
+export function attentionPanel(rows) {
+  const x=pairedAttention(rows)
+  if(!x.n)return ''
+  return `<details class="panel detail-card"><summary>两边想在什么时候打扰我？</summary>
+    <p>在双方都有答卷的 ${x.n} 题中，${x.bothNotify} 题都建议立即提醒，${x.bothQuiet} 题都选择不打扰。仅主脑想提醒 ${x.onlyAstra} 题，仅直答想提醒 ${x.onlyDirect} 题。</p>
+    <p>标题和摘要合计的中位数，主脑 ${fmt(x.astraLength)} 个字符，直答 ${fmt(x.directLength)} 个字符。同题相减的中位数为 ${fmt(x.lengthDelta)} 个字符。</p>
+    <p class="muted">这里统计模型的提醒意愿和回答篇幅，含标点，不含展开后的行动计划。模拟题未真实发送。是否打扰、是否省心，仍以本人反馈为准。</p></details>`
 }
 
 export function splitVotes(rows) {

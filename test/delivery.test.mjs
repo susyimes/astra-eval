@@ -25,3 +25,17 @@ test('differentiate direct opposition from a tie and a preference',()=>{
     mixed('astra','direct'),{pick:'tie'},{pick:'single'}]
   assert.deepEqual(splitVotes(samples),{soft:2,opposite:1,other:1})
 })
+
+test('paired interruption choices and summary lengths omit one-sided non-answers',async()=>{
+  const {pairedAttention}=await import('../src/delivery.mjs')
+  const side=(notify,headline)=>({ok:true,decision:{notify,headline,summary:'好'}})
+  const rows=[
+    {astra:side(true,'🔎'),direct:side(false,'好吧')},
+    {astra:side(true,'建议'),direct:side(true,'建议')},
+    {astra:side(false,'好'),direct:side(false,'好')},
+    {astra:{ok:false},direct:side(true,'不应出现')},
+    {astra:side(true,'待收')},
+  ]
+  assert.deepEqual(pairedAttention(rows),{n:3,bothNotify:1,bothQuiet:1,onlyAstra:1,onlyDirect:0,
+    astraLength:2,directLength:3,lengthDelta:0})
+})

@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, basename } from 'node:path'
 import { ensure, hash, read, timestamp } from './core.mjs'
 import { currentGuidance, guidanceFor } from './guidance.mjs'
@@ -6,7 +6,7 @@ import { evaluate } from './stats.mjs'
 import { linkDiagnostic } from './context.mjs'
 import { provisionOwner, ownerSummary } from './owner.mjs'
 import { esc as e, page, topbar, clockCN, fmt } from './page.mjs'
-import { initWait, deliveryAt, splitVotes } from './delivery.mjs'
+import { initWait, deliveryAt, splitVotes, pairedAttention } from './delivery.mjs'
 import { loadSensitivity } from './sensitivity.mjs'
 import { verifiedDuel } from './duel.mjs'
 import { duelSection } from './duel-view.mjs'
@@ -40,7 +40,7 @@ function clockBox(study,rule) {
 }
 const variantLabel=m=>m.variant==='archive-in-first-turn'?'提前提供历史':m.turns+' 轮上限'
 function diagnosticSection(studies,probes,editor) {
-  if (!probes.length && !editor.timing && !editor.experiment) return ''
+  if (!probes.length && !editor.timing && !editor.experiment && !editor.diagnostics?.length) return ''
   const expanded=probes.map(probe=>{
     const base=studies.find(x=>hash(x.manifest)===probe.manifest.parent)
     ensure(base,'Diagnostic must reference a displayed study')
@@ -70,8 +70,14 @@ function diagnosticSection(studies,probes,editor) {
       <div class="two">${answer(r.astra,'astra')}${answer(r.direct,'direct')}</div>
       ${r.votes.map(v=>`<p><b>${e(v.reviewer)} · A 为${title[v.first]} · ${title[v.pick]}</b>　${e(v.why)}</p>`).join('')}`).join('')}</details>`
   }).join('')
+  const examples=(editor.diagnostics||[]).map(x=>{
+    const trial=[...studies,...probes].find(t=>t.name===x.study)
+    const row=trial?.stats.rows.find(r=>r.id===x.id)
+    ensure(row && x.digest===hash([trial.manifest.caseHash,row.astra,row.direct,row.votes]),'Example no longer matches the study')
+    return `<article class="panel"><div class="eyebrow">${e(x.label)}</div><h3>${e(x.title)}</h3><p>${e(x.text)}</p><p class="muted">${e(x.note)}</p></article>`
+  }).join('')
   return `<section id="diagnosis"><div class="eyebrow">诊断实验</div><h2>是材料不足，还是来不及作答？</h2>
-    <p class="deck">${e(editor.experiment||'小范围改变一个条件，观察是否还能按时完成。单次变化不足以识别因果。')}</p>${table}${details}${clockBox(studies[0],editor.timing)}</section>`
+    <p class="deck">${e(editor.experiment||'小范围改变一个条件，观察是否还能按时完成。单次变化不足以识别因果。')}</p>${examples?'<div class="two notes">'+examples+'</div>':''}${table}${details}${clockBox(studies[0],editor.timing)}</section>`
 }
 function editorial(editor) {
   if (!editor.findings?.length) return ''
@@ -124,7 +130,7 @@ function reportPage({studies,probes=[],comparisons=[],field,editor={},feedback,p
   const links=[['top','总览']]
   if(field)links.push(['field','运行'])
   if(studies.length)links.push(['lab0','盲评'])
-  if(probes.length||editor.timing)links.push(['diagnosis','诊断'])
+  if(probes.length||editor.timing||editor.experiment||editor.diagnostics?.length)links.push(['diagnosis','诊断'])
   links.push(['method','口径'])
   const top=studies.length?topbar(links,'亲自判断','owner.html'):topbar(links,'查看口径','#method')
   const html=top+'<main id="top">'+hero(field,editor,studies[0]?.stats)+editorial(editor)+
@@ -134,7 +140,7 @@ function reportPage({studies,probes=[],comparisons=[],field,editor={},feedback,p
     '<footer><span>Astra Eval　·　本机独立评测</span><a href="#top">回到开头 ↑</a></footer></main>'
   return page('主脑表现',html,'('+toggleCases.toString()+')();('+initWait.toString()+')()')
 }
-function buildReport(dir,{also=[],probes=[],duels=[],field,editor}={}) {
+function render(dir,{also=[],probes=[],duels=[],field,editor}={},readOnly=false) {
   const fieldPath=field||join(dir,'field.json')
   const editorPath=editor||join(dir,'editor.json')
   const ledger=existsSync(fieldPath)?read(fieldPath):null
@@ -151,20 +157,40 @@ function buildReport(dir,{also=[],probes=[],duels=[],field,editor}={}) {
   const comparisons=duels.map(verifiedDuel)
   const html=reportPage({studies,probes:diagnostic,comparisons,field:ledger,editor:plan,feedback,panel,trajectory})
   const primary=studies[0]
-  if(primary) {
-    const owner=provisionOwner(dir,primary.manifest,primary.stats.rows,plan.real||[])
-    writeFileSync(join(dir,'owner.html'),owner)
-  }
+  const owner=primary?provisionOwner(dir,primary.manifest,primary.stats.rows,plan.real||[],readOnly):null
   const stats=[...studies,...diagnostic].map(({name,manifest,stats,sensitivity})=>{
     const {rows,groups,...rest}=stats
     const deadlines=[60,120,240,360,480].filter(s=>s*1000<=manifest.deadlineMs)
     const delivery=deadlines.map(seconds=>({seconds,...deliveryAt(rows,seconds)}))
-    return {name,manifest:hash(manifest),delivery,disagreement:splitVotes(rows),sensitivity,...rest}
+    return {name,manifest:hash(manifest),delivery,pairedAttention:pairedAttention(rows),disagreement:splitVotes(rows),sensitivity,...rest}
   })
   const headToHead=comparisons.map(({results,contrasts,...rest})=>rest)
-  writeFileSync(join(dir,'summary.json'),JSON.stringify({stats,feedback,headToHead},null,2)+'\n')
-  writeFileSync(join(dir,'report.html'),html)
-  return {file:join(dir,'report.html'),studyCount:studies.length,probeCount:diagnostic.length}
+  const files={'report.html':html,'summary.json':JSON.stringify({stats,feedback,headToHead},null,2)+'\n'}
+  if(owner) files['owner.html']=owner
+  return {files,studies,diagnostic,comparisons}
+}
+
+function buildReport(dir,options) {
+  const {files,studies,diagnostic,comparisons}=render(dir,options)
+  for(const [name,text] of Object.entries(files))writeFileSync(join(dir,name),text)
+  return {file:join(dir,'report.html'),studyCount:studies.length,probeCount:diagnostic.length,duelCount:comparisons.length}
+}
+
+export function verifyReport(dir,options) {
+  const {files,studies,diagnostic,comparisons}=render(dir,options,true)
+  for (const [name,text] of Object.entries(files)) {
+    const file=join(dir,name)
+    ensure(existsSync(file) && readFileSync(file,'utf8')===text,'Missing or stale '+name)
+  }
+  const checks=[...studies,...diagnostic].map(({name,stats:s})=>{
+    const rows=s.rows
+    const missing=rows.filter(r=>!r.astra||!r.direct).length
+    const reversed=rows.filter(r=>r.astra?.ok && r.direct?.ok && new Set(r.votes.map(v=>v.first)).size===2).length
+    return {name,planned:s.n,missing,paired:s.paired,scored:s.scored,reversed,
+      complete:missing===0 && s.paired===s.scored && s.paired===reversed}
+  })
+  return {renderMatches:true,complete:checks.every(x=>x.complete),studies:checks,duels:comparisons.length,
+    reportHash:hash(files['report.html'])}
 }
 
 export { scenarioTiming,reportPage,buildReport }

@@ -30,6 +30,7 @@ const help = [
   'agy     --run R --tag T --packet FILE --out FILE --live [--effort medium]',
   'status  --run R',
   'report  --run R [--also R2] [--probes S1,S2] [--duels D] [--field FILE] [--editor FILE]',
+  'verify  --run R  (read-only, uses report options)',
   'feedback --run R --file FILE',
   '配置 --root 指向已编译主脑。不会向主脑回写任何记录。只有带 --live 的 run、probe、budget 和 agy 会调用模型。'
 ].join('\n')
@@ -167,10 +168,17 @@ async function main() {
         rows:stats.rows.map(r=>[r.id,...arms.map(a=>r[a]?.ok?'ok':r[a]?.issue??(r.started[a]?'pending':'-')),r.pick])})
       return
     }
+    case 'verify':
     case 'report': {
-      const {buildReport}=await import('./report.mjs')
+      const {buildReport,verifyReport}=await import('./report.mjs')
       const {reportOptions}=await import('./report-config.mjs')
-      log(buildReport(dir,reportOptions(dir,v)))
+      const options=reportOptions(dir,v)
+      if(cmd==='report')log(buildReport(dir,options))
+      else {
+        const result=verifyReport(dir,options)
+        log(result)
+        if(!result.complete)process.exitCode=2
+      }
       return
     }
     case 'feedback': {

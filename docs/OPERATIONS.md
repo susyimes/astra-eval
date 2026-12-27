@@ -1,0 +1,120 @@
+# 运行手册
+
+以下命令在 Astra Eval 仓库根目录的 PowerShell 内执行。示例 `pilot`、`daily` 和 `small` 是独立的本地运行名。命名使用小写字母、数字、短横线或下划线。完整参数见 `node src/cli.mjs --help`。
+
+## 一　复测准备
+
+```powershell
+npm test
+npm run check
+$root = (Resolve-Path ../god-core-agent).Path
+$env:ASTRA_ROOT = $root
+node src/cli.mjs check --root $root --sets studio,frontier
+npm run check:integration
+```
+
+离线检查验证问题时点、重复题、成对情境只改一条记录、未来信息、评分隔离和运行清单。集成检查在隔离进程中替换 CLI 传输，看到第一条请求后立即结束，不写模型配置。它核对本项目内置的四套题，若另加题集，可用 `check --sets 新题集名` 单独预检。
+
+若主脑也在开发，推荐使用单独的本地副本。需要含 `test/astra-adviser-lab.mjs` 的已构建主脑版本、匹配的工作区依赖以及本机可用的 Codex CLI。可在独立副本内执行主脑自己的安装和构建步骤。首次项目在 `.local/astra-4be4cee` 保留已核验的未联网副本。不要在本仓库公开这份副本。
+
+研究清单记录主脑提交、实际 JS 构建指纹、实验适配器、请求的模型与推理设置、题目和初始输入。它不证明服务端部署在两次调用间没有变化。工作目录的 Git 换行转换也可能改变构建指纹。
+
+## 二　正式账本
+
+```powershell
+$db = Join-Path $root '.agent-data/state.sqlite'
+$start = '2026-12-27T01:09:57.805+08:00'
+$end = '2026-12-27T23:04:00+08:00'
+node src/cli.mjs audit --run daily --db $db --from $start --to $end
+node src/cli.mjs report --run daily
+```
+
+审计不使用模型。默认组合 `personal`，可以传 `--portfolio`。汇总保存在 `runs/daily/field.json`，包括等长前窗、当前窗口和截至结束点的近七天。不要把三个窗口相加。若有人工摘述，`--notes` 可接收本机 JSON 数组。字段为 `at`、`title`、`observed`、`limit`、`source`，正文应先去除私人信息。其他字段不会自动进入报告。
+
+选做混排检验时，以下命令在本机生成含个人判断内容的材料。即使移除常见链接、文件路径和模型名称，文字仍可能识别用户或项目。不要把私人题包放入公开题库或发给 agy。
+
+```powershell
+node src/cli.mjs panel --run daily --db $db --from $start --to $end
+```
+
+分别让两个独立评审只看 `runs/daily/panel/packet.json`，按文件内的格式输出到两个不同的本地文件。映射 `map.json` 单独保管。只使用同一时间段的审计结果与评审。
+
+```powershell
+node src/cli.mjs panel-score --run daily --readings .local/first.json,.local/second.json
+node src/cli.mjs report --run daily
+```
+
+若另有当窗原始逐条判读，可在首次 `audit` 命令加 `--readings .local/a.json,.local/b.json`。各文件为完整数组，每项 `at` 取巡查原始 UTC 时间，`role` 取 `monitor`、`choice` 或 `opening`，`bridge` 和 `falsifiable` 为布尔值，`note` 为简短依据。不要重复使用同一份判读。
+
+## 三　模型实验
+
+```powershell
+node src/cli.mjs run --run pilot --root $root --sets studio,frontier --live
+node src/cli.mjs status --run pilot
+node src/cli.mjs report --run pilot
+```
+
+`run` 默认一个并行槽，可传 `--workers 2`。每套题每个来源调用一次实验接口。主脑的一次接口调用可以继续调用多次模型。正式实验与其他工作会共享模型额度。`--arms direct` 或 `--arms astra` 可分阶段执行，同一运行名下两边使用相同清单。
+
+- 没写 `--live` 不会触发上述模型调用。`run`、`probe` 和 `budget` 使用本机模型配置。模型服务将收到题面内容。不要把用户原始记录当作虚构题发送。
+- 重复执行 `run --run pilot --root $root --live` 会读取已经冻结的题目，只执行没有开始过的部分。已有答案和错误都不会被覆盖。若程序中断，已开始但缺终态的尝试保持待核对；换新编号做补测并保留原分母。
+- 出现额度、认证等已识别的错误会停止继续发题。连续批次中累计失败也会停止。`--continue-timeouts` 仅在已有失败全是超时时继续尚未跑过的题。终态存在失败或待核查时进程可能返回非零状态，先看 `status`。
+- 如果题目、构建或模型设置改变，请另取运行名。运行目录里的 `manifest.json` 和 `answers/` 是判断是否同一轮实验的依据。
+
+## 四　匿名评审
+
+```powershell
+node src/cli.mjs blind --run pilot --tag r1 --groups echo,booth --out .local/r1/packet.json
+node src/cli.mjs blind --run pilot --tag r2 --against r1 --out .local/r2/packet.json
+```
+
+`--against` 反转两边展示顺序。成对题以组号选择，单题以题号选择。默认跳过整组未完整交卷的题。需要单独评价残存答卷时加 `--singles`，只有双方均有效的题能进入盲选，未成对的题不具备改判分。请在相应候选运行完成后发卷。
+
+只给评审匹配的题包，不给 `maps/`、`answers/` 或已揭晓的报告。答卷必须与 `policy.format` 一致。不同评审要用不同的 `--reviewer`。同一评审对同题不能重复计票。相同评分材料会被拒绝，独立性还需要靠分开的会话与盲评流程保证。
+
+```powershell
+node src/cli.mjs accept --run pilot --tag r1 --reviewer reader-a --file .local/r1/verdict.json
+node src/cli.mjs accept --run pilot --tag r2 --reviewer reader-b --file .local/r2/verdict.json
+node src/cli.mjs report --run pilot
+```
+
+对于明确可交给本机 agy 的虚构题，可以用下列命令替代第二次人工导入。它会调用 agy 并自动导入一次回答。不要再对同一标签执行 `accept`。传输使用 CLI 的打印模式，题包会出现在本机子进程参数中，并送到所选模型服务。一次只选少量组可以避免命令行长度限制。
+
+```powershell
+node src/cli.mjs agy --run pilot --tag r2 --packet .local/r2/packet.json --out .local/r2/verdict.json --live
+```
+
+若运行结束发现评分说明与事实冲突，在发卷前只修改题集的 `rubric`，再运行 `node src/cli.mjs amend --run pilot --sets frontier --reason '说明具体更正原因'`。程序核验除评分之外的所有字段一致，保留原始清单。受影响的旧卷不可直接混入新成绩。首轮曾因缺少回执时间重评，账本 `corrections.json` 绑定新旧评审摘要并保留原判。
+
+## 五　条件对照与反馈
+
+```powershell
+node src/cli.mjs probe --run wide --parent pilot --groups ferry --root $root --live
+node src/cli.mjs budget --run small --parent pilot --groups ferry --turns 3 --root $root --live
+node src/cli.mjs report --run pilot --probes wide,small
+```
+
+额外题集用另一个运行名后，可用 `--also` 并排显示。`--field` 合并已有本机账本，`--editor` 读取本地编辑说明。请核对其中的标题、归因说明和时限假设都对应当前证据。不同诊断条件的成功答案不能拿来覆盖主实验。若要诊断答卷的质量，使用对应运行名另做匿名评审。
+
+打开 `runs/pilot/owner.html` 后，选择会保留在当前浏览器本机存储中。如果浏览器不允许本地存储，请在关闭页面前导出。主持人可以通过 `editor.json` 的 `real` 提供一组只有 `when` 和 `text` 的中性判断摘述，供本人确认是否看到及实际影响。模拟偏好与实际反馈分别保存。
+
+```powershell
+node src/cli.mjs feedback --run pilot --file 'C:\path\to\astra-feedback-xxxx.json'
+node src/cli.mjs report --run pilot
+```
+
+同一反馈连续导入只记一次。改选后再次改回会留下新的导入记录，汇总按每条最近导入的选择更新。重新生成报告会保留映射，早先导出的反馈仍能核验。评价新版本时，请用新编号和新盲题。
+
+## 六　文件边界
+
+| 位置 | 用途 |
+|---|---|
+| `src/`、`scripts/`、`cases/`、`test/` | 可追踪的程序、测试与脱敏题库 |
+| `runs/<编号>/report.html` | 已揭晓的离线报告，可能包含个人摘要 |
+| `runs/<编号>/owner.html` | 本人盲选与实际经历反馈 |
+| `runs/<编号>/summary.json` | 结构化统计，不含答卷全文 |
+| `runs/<编号>/answers/`、`reviews/`、`maps/` | 原答卷、评分、盲评映射，应留在本机 |
+| `runs/<编号>/panel/`、`feedback/` | 私人混排材料和本人选择 |
+| `.local/` | 本机材料、独立副本与临时评审文件 |
+
+Git 忽略不等于加密。不要将整个工作目录直接打包公开。

@@ -1,0 +1,17 @@
+.local/
+runs/
+node_modules/
+*.sqlite*
+*.log
+.env*
+*.tmp
+coverage/
+.DS_Store
+*.db
+*.db-*
+*.sqlite3*
+*.ndjson
+*.jsonl
+astra-feedback-*.json
+playwright-report/
+test-results/

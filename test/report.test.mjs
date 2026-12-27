@@ -1,0 +1,154 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { createHash } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { asScenario, hash, loadCases, read, save } from '../src/core.mjs'
+import { makeBundle, issuePacket, accept, checkedKey } from '../src/blind.mjs'
+import { runTrials } from '../src/runner.mjs'
+import { evaluate, median } from '../src/stats.mjs'
+import { projectDecision } from '../src/engine.mjs'
+import { decodeFeedback, importFeedback, ownerSet, ownerPage, ownerSummary, provisionOwner } from '../src/owner.mjs'
+import { auditWindows, publicNotes } from '../src/field-review.mjs'
+import { buildReport, scenarioTiming } from '../src/report.mjs'
+
+const now='2030-01-02T11:00:00.000Z'
+const before='2030-01-01T11:00:00.000Z'
+const str='</script><img src="https://example.invalid" onerror="alert(1)">'
+function dirFor(t) {
+  const d=mkdtempSync(join(tmpdir(),'astra-report-test-'))
+  t.after(()=>rmSync(d,{recursive:true,force:true}))
+  return d
+}
+function m(){
+  const cases=loadCases('studio').slice(-2)
+  cases.forEach(c=>{c.records[0].request+=str;c.rubric.signals.push('SEALED-RUBRIC')})
+  return {cases,caseHash:hash(cases),inputs:Object.fromEntries(cases.map(c=>[c.id,c.id])),turns:6,build:{kernel:'codex',modelRequested:'MODEL-METADATA',astraCommit:'c8a7d'}}
+}
+function engine(c,arm) {
+  return {ok:true,inputs:c.id,seconds:arm==='astra'?236.2:47.8,turns:1,operations:['PRIVATE-TRACE'],
+    decision:projectDecision({kind:'quiet',notify:false,headline:arm==='astra'?'保持节奏':'保留选择',summary:'样本有限'+str})}
+}
+function validVote(packet) {
+  return {packetId:packet.packetId,items:packet.groups.flatMap(g=>g.questions.map(q=>({
+    q:q.q,a:[1,1,1,1,1],b:[1,1,1,1,2],errorA:null,errorB:null,pick:'tie',why:'两份均保留原有安排'}))),
+    contrasts:packet.groups.map(g=>({g:g.g,a:1,b:2,why:'取舍一致但改判条件调整'}))}
+}
+
+test('judge timing includes execution receipt, backwards-compatible map can be corrected only by matched coverage',async t=>{
+  const dir=dirFor(t),manifest=m()
+  await runTrials(dir,manifest,engine,{log:()=>{}})
+  for(const revision of [1,2]) {
+    const tag='judge-'+revision
+    const packetFile=join(dir,tag+'.json')
+    issuePacket(dir,tag,packetFile,{revision,seed:'same'})
+    const packet=read(packetFile),record=packet.groups[0].questions[0].records.at(-1)
+    if(revision===1) assert.equal(record.resultAt,undefined)
+    else assert.equal(Date.parse(record.resultAt)-Date.parse(record.at),60000)
+    accept(dir,tag,'same-reviewer',validVote(packet))
+  }
+  assert.throws(()=>evaluate(dir),/Duplicated|twice/)
+  const dig=r=>read(join(dir,'reviews','judge-'+r+'.json')).digest
+  save(join(dir,'corrections.json'),{reason:'明确区分两种时间',replacements:[{before:'judge-1',after:'judge-2',oldDigest:dig(1),newDigest:dig(2)}]})
+  assert.equal(evaluate(dir).stats.reviewers[0].n,2)
+  assert.equal(checkedKey(dir,'judge-2').revision,2)
+})
+test('offline report escapes HTML, includes CSP, and never embeds private raw logs',async t=>{
+  const dir=dirFor(t),manifest=m()
+  await runTrials(dir,manifest,engine,{log:()=>{}})
+  save(join(dir,'editor.json'),{title:str,real:[{when:now,text:'一次历史判断'}]})
+  const r=buildReport(dir)
+  assert(existsSync(r.file))
+  const report=readFileSync(r.file,'utf8')
+  assert.doesNotMatch(report,/<img |PRIVATE-TRACE/)
+  assert.match(report,/&lt;img/)
+  const owner=readFileSync(join(dir,'owner.html'),'utf8')
+  assert.doesNotMatch(owner,/SEALED-RUBRIC|PRIVATE-TRACE|MODEL-METADATA|<img |"astra"|"direct"|"copper"|"linen"|"rubric"/)
+  assert.match(owner,/\\u003cimg/)
+  for(const html of [owner,report]){
+    const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    assert.equal(scripts.length,1)
+    const digest=createHash('sha256').update(scripts[0][1]).digest('base64')
+    assert(html.includes('sha256-'+digest))
+    assert(html.includes("connect-src 'none'"))
+    assert.doesNotThrow(()=>new Function(scripts[0][1]))
+  }
+  buildReport(dir)
+  assert.equal(readFileSync(join(dir,'owner.html'),'utf8'),owner)
+})
+test('feedback is blinded, digest-bound, optional and idempotent; offline preference cannot become a real outcome',async t=>{
+  const dir=dirFor(t),manifest=m()
+  await runTrials(dir,manifest,engine,{log:()=>{}})
+  const rows=evaluate(dir).stats.rows
+  const {data,map}=ownerSet(manifest,rows,[{when:now,text:'已经做的事'}],'seed')
+  assert.equal(data.blind.length,2)
+  assert.notEqual(map.mapping[0].A,map.mapping[1].A)
+  save(join(dir,'owner',data.packetId+'.json'),map)
+  const value={packetId:data.packetId,picks:[{key:'Q1',choice:'A'},{key:'F1',choice:'changed',outcome:'better'}]}
+  assert.equal(decodeFeedback(map,value)[0].choice,map.mapping[0].A)
+  assert.equal(ownerSummary(dir),null)
+  const a=importFeedback(dir,value),b=importFeedback(dir,value)
+  assert.deepEqual(a,b)
+  assert.equal(ownerSummary(dir).actual.changed,1)
+  assert.equal(ownerSummary(dir).outcomes.better,1)
+  assert.equal(ownerSummary(dir).blind[map.mapping[0].A],1)
+  const edited=structuredClone(value)
+  edited.picks[0].choice='B'
+  edited.picks[1]={key:'F1',choice:'saved',outcome:'same'}
+  importFeedback(dir,edited)
+  assert.equal(ownerSummary(dir).actual.saved,1)
+  assert.equal(ownerSummary(dir).blind[map.mapping[0].B],1)
+  importFeedback(dir,value)
+  assert.equal(ownerSummary(dir).actual.changed,1)
+  assert.equal(ownerSummary(dir).blind[map.mapping[0].A],1)
+  const alt=ownerSet(manifest,rows,[{when:before,text:'新样本'},{when:now,text:'已经做的事'}],'seed')
+  assert.equal(alt.map.actual[1].digest,map.actual[0].digest)
+  for(const edit of [
+    x=>x.picks.push(x.picks[0]),x=>x.picks[0].outcome='better',x=>x.picks[1].choice='unseen',
+    x=>x.picks[0].choice='__proto__',x=>x.picks[0].key='Q9',x=>x.packetId='wrong'
+  ]) {
+    const v=structuredClone(value);edit(v);assert.throws(()=>decodeFeedback(map,v))
+  }
+  assert.throws(()=>importFeedback(dir,{packetId:'../oops',picks:[]}))
+})
+test('scenario clock subtracts the physical task without pretending a deadline was actually missed',async t=>{
+  const dir=dirFor(t),manifest=m()
+  await runTrials(dir,manifest,engine,{log:()=>{}})
+  const {stats}=evaluate(dir)
+  const rule={caseHash:hash(manifest.cases[0]),id:'copper',actionSeconds:240,by:'2028-09-21T09:50:00+08:00'}
+  const a=scenarioTiming(manifest,stats,rule)
+  assert.equal(a.available,240)
+  assert.equal(a.astra.toFixed(1),'3.8')
+  assert.equal(a.direct.toFixed(1),'192.2')
+  assert.throws(()=>scenarioTiming(manifest,stats,{...rule,caseHash:'old'}))
+})
+test('same-clock delta median and note allowlist',()=>{
+  assert.equal(median([-1,101]),50)
+  assert.equal(median([7,1,5]),5)
+  assert.equal(median([]),null)
+  const note={at:now,title:'判断',observed:'观察',limit:'缺口',source:'来源',raw:'PRIVATE'}
+  assert.doesNotMatch(JSON.stringify(publicNotes([note])),/PRIVATE/)
+  assert.throws(()=>publicNotes([{...note,title:[]}]))
+})
+
+test('optional field-only report supports zero schedule records and unknown user impact',t=>{
+  const dir=dirFor(t),dbPath=join(dir,'test.sqlite')
+  const db=new DatabaseSync(dbPath)
+  db.exec('CREATE TABLE agenda_cycle_checks(portfolio,run_id,at,body); CREATE TABLE dynamic_patrol_runs(portfolio,run_id,at,body);'+
+    'CREATE TABLE agenda_daily_briefs(portfolio,day,body); CREATE TABLE agenda_brief_replies(portfolio,at,body);'+
+    'CREATE TABLE dynamic_research_runs(portfolio,id,updated_at,body); CREATE TABLE dynamic_action_prompts(portfolio,id,created_at,updated_at,matter_id,status,body);'+
+    'CREATE TABLE astra_allocations(portfolio,run,at,body); CREATE TABLE astra_log(portfolio,job,at,body); CREATE TABLE astra_jobs(portfolio,id,body);'+
+    'CREATE TABLE astra_spend(portfolio,day,lane,calls); CREATE TABLE astra_usage(portfolio,day,calls);')
+  db.close()
+  const a=auditWindows({dbPath,from:before,to:now})
+  assert.equal(a.delivered.confirmedReads,null)
+  assert.equal(a.current.schedule.recorded,0)
+  assert.equal(a.current.actions.verifiedOutcomes,null)
+  save(join(dir,'field.json'),a)
+  const result=buildReport(dir)
+  assert.equal(result.studyCount,0)
+  assert(!existsSync(join(dir,'owner.html')))
+  assert.doesNotMatch(readFileSync(result.file,'utf8'),/NaN|undefined|Infinity/)
+})

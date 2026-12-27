@@ -1,0 +1,21 @@
+{
+  "name": "astra-eval",
+  "version": "0.1.0",
+  "description": "Independent, local-first decision evaluation for Astra",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1",
+    "check": "node src/cli.mjs check --offline --sets studio,frontier,retrospect,transfer",
+    "eval": "node src/cli.mjs",
+    "report": "node src/cli.mjs report",
+    "check:integration": "node scripts/check-integration.mjs",
+    "test:browser": "node scripts/browser-check.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

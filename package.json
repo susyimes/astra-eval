@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test": "node --test --test-concurrency=1",
-    "check": "node src/cli.mjs check --offline --sets studio,frontier,retrospect,transfer",
+    "check": "node src/cli.mjs check --offline --sets studio,frontier,retrospect,transfer,novel",
     "eval": "node src/cli.mjs",
     "report": "node src/cli.mjs report",
     "check:integration": "node scripts/check-integration.mjs",

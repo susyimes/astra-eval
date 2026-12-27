@@ -29,12 +29,12 @@ const help = [
   'accept  --run R --tag T --reviewer J --file FILE',
   'agy     --run R --tag T --packet FILE --out FILE --live [--effort medium]',
   'status  --run R',
-  'report  --run R [--also R2] [--probes S1,S2] [--duels D] [--field FILE] [--editor FILE]',
+  'report  --run R [--also R2] [--probes S1,S2] [--duels D] [--references OLD] [--field FILE] [--editor FILE]',
   'verify  --run R  (read-only, uses report options)',
   'feedback --run R --file FILE',
   '配置 --root 指向已编译主脑。不会向主脑回写任何记录。只有带 --live 的 run、probe、budget 和 agy 会调用模型。'
 ].join('\n')
-const strings = ['run','sets','root','db','portfolio','from','to','readings','notes','turns','workers','arms','tag','tags','out','file','reviewer','packet','effort','groups','against','parent','also','probes','duels','baseline','candidate','field','editor','reason']
+const strings = ['run','sets','root','db','portfolio','from','to','readings','notes','turns','workers','arms','tag','tags','out','file','reviewer','packet','effort','groups','against','parent','also','probes','duels','references','baseline','candidate','field','editor','reason']
 const options=Object.fromEntries(strings.map(key=>[key,{type:'string'}]))
 for(const b of ['help','offline','live','singles','continue-timeouts']) options[b]={type:'boolean'}
 const csv = x=>x.split(',').map(name)

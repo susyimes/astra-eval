@@ -35,6 +35,6 @@ export function duelSection(studies,comparisons,editor) {
       ${d.covered?`<p><b>多数选择</b>　原版 ${d.votes.baseline}　候选 ${d.votes.candidate}　相当 ${d.votes.tie}　均不采用 ${d.votes.neither}　分歧 ${d.votes.mixed}</p>
       <details><summary>展开两版主脑的独立盲评</summary>${details}
         ${d.contrasts.map(r=>`<p class="muted">${e(r.reader)} · 成对改判　原版 ${r.baseline} / 候选 ${r.candidate}　${e(r.why)}</p>`).join('')}</details>`:''}
-      <p class="muted">只拿两边主脑原卷反序盲比，不借用它们各自与直答的选票。缺答只进入交付统计。复判数按有效交卷中有复判成功记录的题目统计。严重错误按至少一位评审指出计。</p></div></section>`
+      <p class="muted">只拿两边主脑原卷反序盲比，不借用它们各自与直答的选票。缺答只进入交付统计。复判数按有效交卷中有复判成功记录的题目统计。${b.stats?.rows.some(r=>r.astra?.draft)&&!a.stats?.rows.some(r=>r.astra?.draft)?'原版可能把查阅反证材料计作复判，新版要求实际复判回执，两个数字口径不同。':''}严重错误按至少一位评审指出计。</p></div></section>`
   }).join('')
 }

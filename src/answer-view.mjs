@@ -1,4 +1,5 @@
 import { esc as e, clockCN } from './page.mjs'
+import { draftNote } from './drafts.mjs'
 import { arms } from './core.mjs'
 
 const title={astra:'主脑',direct:'直答',tie:'相当',neither:'均不采用',mixed:'评审有分歧',single:'仅一份评分',unrated:'未盲评'}
@@ -6,9 +7,9 @@ const why={timeout:'超时',quota:'额度限制',malformed:'结果格式无效',
 const short=(a)=>a?.ok?Math.round(a.seconds)+' 秒':!a?'尚未交卷':why[a.issue]||a.issue||'未完成'
 function answer(a,arm) {
   const header=`<div class="eyebrow">${title[arm]} · ${e(short(a))}${a?.turns?' · '+a.turns+' 轮':''}</div>`
-  if (!a?.ok) return `<article class="answer failed">${header}<h4>未交付有效判断</h4><p>不参加本题盲选，仍计入交付率。${a?.operations?.length?'留存 '+a.operations.length+' 次观察操作。':''}</p></article>`
+  if (!a?.ok) return `<article class="answer failed">${header}<h4>未交付有效判断</h4><p>不参加本题盲选，仍计入交付率。${draftNote(a)}${a?.operations?.length?'留存 '+a.operations.length+' 次观察操作。':''}</p></article>`
   const d=a.decision
-  const review=arm==='astra'?'<p class="muted">观察操作 '+(a.operations?.length??0)+' 次　'+
+  const review=arm==='astra'?'<p class="muted">观察操作 '+(a.operations?.length??0)+' 次　'+draftNote(a)+
     (a.review==='ok'?'独立复判有成功记录':a.review==='failed'?'独立复判未完成':'未记录独立复判')+'</p>':''
   const pieces=[['行动',d.actionPlan],['反方理由',d.strongestObjection],['改判条件',d.wouldReconsider],['预期',d.expected],['复查',d.revisitQuestion],['复查时间',d.revisitAt],['提醒理由',d.notifyReason]]
   return `<article class="answer">${header}<h4>${e(d.headline)}</h4>

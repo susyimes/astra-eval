@@ -31,7 +31,7 @@ const {makeTrial}=await import(moduleURL('test/astra-adviser-lab.mjs'))
 const {runNativeExplore}=await import(moduleURL('brain/dist/native-agent.js'))
 const engine=await startEngine(root,6)
 assert(intercepted,'No kernel stub. Aborting.')
-const cases=loadCases('studio,frontier,retrospect,transfer')
+const cases=loadCases('studio,frontier,retrospect,transfer,novel')
 const capture=async fn=>{
   captures.length=0
   await fn()

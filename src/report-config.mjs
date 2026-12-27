@@ -7,7 +7,7 @@ import { ensure,read,runPath } from './core.mjs'
 export function reportOptions(dir,values={}) {
   const file=join(dir,'report-config.json')
   const cfg=existsSync(file)?read(file):{}
-  const lists=['also','probes','duels']
+  const lists=['also','probes','duels','references']
   const names=['field','editor']
   ensure(Object.keys(cfg).every(k=>lists.includes(k)||names.includes(k)),'Unknown report setting')
   const result={}

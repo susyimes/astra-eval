@@ -9,6 +9,8 @@ import { esc as e, page, topbar, clockCN, fmt } from './page.mjs'
 import { initWait, deliveryAt, splitVotes, pairedAttention, combinedView, combinedPanel } from './delivery.mjs'
 import { loadSensitivity } from './sensitivity.mjs'
 import { verifiedDuel } from './duel.mjs'
+import { versionPanel,versionSummary } from './version-view.mjs'
+import { draftSummary } from './drafts.mjs'
 import { duelSection } from './duel-view.mjs'
 import { trajectorySection } from './trajectory-view.mjs'
 import { panelSection } from './slices.mjs'
@@ -143,22 +145,34 @@ function toggleCases(){
     parent.querySelector('.empty').hidden=!!visible
   })
 }
-function reportPage({studies,probes=[],comparisons=[],field,editor={},feedback,panel,trajectory}) {
+function reportPage({studies,probes=[],baselines=[],comparisons=[],field,editor={},feedback,panel,trajectory}) {
   const combined=combinedView(studies)
+  const visible=[...studies,...probes,...baselines]
+  if(baselines.length) {
+    const keys=visible.map(s=>hash(s.manifest))
+    ensure(new Set(keys).size===keys.length,'Repeated report study')
+    const primary=new Set(studies.map(s=>hash(s.manifest)))
+    for(const source of baselines) {
+      ensure(comparisons.some(d=>d.baseline===hash(source.manifest)&&primary.has(d.candidate)),
+        'A reference must be the verified baseline of a reported study')
+    }
+  }
+  const version=versionSummary(studies,baselines,comparisons)
   const links=[['top','总览']]
+  if(version)links.push(['versions','换版'])
   if(field)links.push(['field','运行'])
   if(studies.length)links.push([combined?'all-trials':'lab0','盲评'])
   if(probes.length||editor.timing||editor.experiment||editor.diagnostics?.length)links.push(['diagnosis','诊断'])
   links.push(['method','口径'])
   const top=studies.length?topbar(links,'亲自判断','owner.html'):topbar(links,'查看口径','#method')
-  const html=top+'<main id="top">'+hero(field,editor,studies[0]?.stats,combined?.summary)+editorial(editor)+
+  const html=top+'<main id="top">'+hero(field,editor,studies[0]?.stats,combined?.summary)+editorial(editor)+versionPanel(version)+
     (field&&studies.length&&editor.real?.length?'<div class="feedback-entry"><a href="owner.html#actual">我想记录哪条建议真的帮到了我 →</a></div>':'')+
     (field?fieldSection(field,editor)+trajectorySection(field,trajectory,editor.paths)+panelSection(field,panel):'')+combinedPanel(combined)+studies.map((x,i)=>caseSection(x,{...editor.labs?.[i],labels:editor.labels,compact:!!combined},i)).join('')+
-    diagnosticSection(studies,probes,editor)+duelSection([...studies,...probes],comparisons,editor)+opportunity(editor)+feedbackSection(feedback)+methodSection([...studies,...probes],field,editor)+
+    diagnosticSection(studies,probes,editor)+duelSection(visible,comparisons,editor)+opportunity(editor)+feedbackSection(feedback)+methodSection(visible,field,editor)+
     '<footer><span>Astra Eval　·　本机独立评测</span><a href="#top">回到开头 ↑</a></footer></main>'
   return page('主脑表现',html,'('+toggleCases.toString()+')();('+initWait.toString()+')()')
 }
-function render(dir,{also=[],probes=[],duels=[],field,editor}={},readOnly=false) {
+function render(dir,{also=[],probes=[],duels=[],references=[],field,editor}={},readOnly=false) {
   const fieldPath=field||join(dir,'field.json')
   const editorPath=editor||join(dir,'editor.json')
   const ledger=existsSync(fieldPath)?read(fieldPath):null
@@ -173,17 +187,18 @@ function render(dir,{also=[],probes=[],duels=[],field,editor}={},readOnly=false)
   const pathsFile=join(dir,'trajectory-summary.json')
   const trajectory=existsSync(pathsFile)?read(pathsFile):null
   const comparisons=duels.map(verifiedDuel)
-  const html=reportPage({studies,probes:diagnostic,comparisons,field:ledger,editor:plan,feedback,panel,trajectory})
+  const baselines=references.map(loadStudy)
+  const html=reportPage({studies,probes:diagnostic,baselines,comparisons,field:ledger,editor:plan,feedback,panel,trajectory})
   const primary=studies[0]
   const owner=primary?provisionOwner(dir,primary.manifest,primary.stats.rows,plan.real||[],readOnly):null
   const stats=[...studies,...diagnostic].map(({name,manifest,stats,sensitivity})=>{
     const {rows,groups,...rest}=stats
     const deadlines=[60,120,240,360,480].filter(s=>s*1000<=manifest.deadlineMs)
     const delivery=deadlines.map(seconds=>({seconds,...deliveryAt(rows,seconds)}))
-    return {name,manifest:hash(manifest),delivery,pairedAttention:pairedAttention(rows),disagreement:splitVotes(rows),sensitivity,...rest}
+    return {name,manifest:hash(manifest),delivery,drafts:draftSummary(rows),pairedAttention:pairedAttention(rows),disagreement:splitVotes(rows),sensitivity,...rest}
   })
   const headToHead=comparisons.map(({results,contrasts,...rest})=>rest)
-  const files={'report.html':html,'summary.json':JSON.stringify({stats,overall:combinedView(studies)?.summary,feedback,headToHead},null,2)+'\n'}
+  const files={'report.html':html,'summary.json':JSON.stringify({stats,overall:combinedView(studies)?.summary,versions:versionSummary(studies,baselines,comparisons),feedback,headToHead},null,2)+'\n'}
   if(owner) files['owner.html']=owner
   return {files,studies,diagnostic,comparisons}
 }

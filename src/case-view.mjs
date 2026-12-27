@@ -1,5 +1,6 @@
 import { esc as e, fmt } from './page.mjs'
 import { sensitivitySection } from './sensitivity.mjs'
+import { draftPanel } from './drafts.mjs'
 import { deliveryBox,splitVotes,attentionPanel } from './delivery.mjs'
 import { sliceTable } from './slices.mjs'
 import { axes } from './blind.mjs'
@@ -37,7 +38,7 @@ function caseSection({manifest:raw,stats:s,context=[],displayCases,amendment,sen
     ${metric('同题用时差',s.pairedTimeDelta==null?'—':(s.pairedTimeDelta>0?'+':'')+Math.round(s.pairedTimeDelta)+' 秒','各题主脑减直答的中位数')}
     ${metric('双方完成且已双评',n+' / '+s.n,'覆盖 '+s.groupCovered+' / '+s.groupCount+' 个完整题组')}</div>
     ${cfg.compact?'':deliveryBox({manifest,stats:s},idx)}
-    ${sliceTable({manifest,stats:s},cfg.bins)}
+    ${draftPanel(s.rows)}${sliceTable({manifest,stats:s},cfg.bins)}
     ${n?`<div class="two overview"><article class="panel pref"><div class="eyebrow">逐题盲选 · 多数意见</div>
       <h3>主脑 ${vote.astra}　直答 ${vote.direct}</h3>
       <ul class="legend">${legendBar(vote.astra,n,'choice','主脑')}${legendBar(vote.direct,n,'direct','直答')}${legendBar(vote.tie,n,'monitor','相当')}${legendBar(vote.neither,n,'opening','均不采用')}${legendBar(vote.mixed,n,'unknown','评审分歧')}</ul>

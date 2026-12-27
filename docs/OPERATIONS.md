@@ -120,7 +120,7 @@ node src/cli.mjs report --run pilot --probes wide,small
 
 ### 两次主脑运行直接比较
 
-诊断会复用原始直答。要直接比较两份主脑答案，需要另外发一对匿名卷。先完成以下示例中 `pilot` 和 `small` 的指定组。使用 `duel` 时，候选和原版的题面、评分依据、托付、时限和模型设置必须相同。真正的版本对比也可以将另一次基准运行作为候选，用 `--also` 一并展示。
+诊断会复用原始直答。要直接比较两份主脑答案，需要另外发一对匿名卷。先完成以下示例中 `pilot` 和 `small` 的指定组。使用 `duel` 时，候选和原版的题面、评分依据、托付、时限和模型设置必须相同。跨版本验收时，把新版放在主报告里。旧版本可以只作比较来源，避免重复题面影响当前样本的汇总。
 
 ```powershell
 node src/cli.mjs duel --run version-check --baseline pilot --candidate small --groups ferry
@@ -135,6 +135,17 @@ node src/cli.mjs report --run pilot --probes small --duels version-check
 ```json
 {"probes":["small"],"duels":["version-check"],"also":[]}
 ```
+
+如果新旧版各有独立答卷，把旧运行写入 `references`。它只进入直接比较和方法说明。每个引用都要作为一个已核验对照的原版，候选须属于本报告的主样本。引用可以只有主脑答卷，不参与本版交付和偏好合计。
+
+```powershell
+node src/cli.mjs duel --run changed --baseline pilot --candidate next --groups ferry
+node src/cli.mjs duel-score --run changed --readings .local/r1.json,.local/r2.json
+node src/cli.mjs report --run next --references pilot --duels changed
+node src/cli.mjs verify --run next --references pilot --duels changed
+```
+
+首次成稿来自主脑记录的完整内部判断。报告分别列出选择自查、选择复判、取得复判回执和最终交卷。超时只留下草稿的题仍按失败处理。旧构建缺少草稿记录时不补估，早期的复判计数还可能包含单纯查阅反证材料。
 
 ### 验证已生成的报告
 

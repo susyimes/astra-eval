@@ -22,11 +22,13 @@ export function duelSection(studies,comparisons,editor) {
     const row=(name,s,meta)=>`<tr><td>${name}　${e(label(meta))}</td><td>${s.answered} / ${d.n}</td>
       <td>${s.timeout}</td><td>${s.answered?s.reviewed+' / '+s.answered:'—'}</td><td>${d.covered?s.seriousAny:'—'}</td></tr>`
     const title=id=>e(editor.labels?.[id]||id)
+    const themes=[...new Set(d.results.map(r=>(editor.labels?.[r.id]||r.id).split(' · ')[0]))]
+    const caption=themes.length>3?d.n+' 道同题':themes.join('、')
     const details=d.results.filter(r=>r.votes.length).map(r=>`<h4>${title(r.id)} · ${labels[r.pick]}</h4>
       ${r.votes.map((v,i)=>`<div class="vote"><b>评审 ${i+1} · A 为${labels[v.first]} · ${labels[v.pick]}</b><p>${e(v.why)}</p>
       <p class="muted">原版　${v.baseline.scores.join(' / ')}　　候选　${v.candidate.scores.join(' / ')}</p>
       ${['baseline','candidate'].map(k=>v[k].error?`<p class="warning">${labels[k]}的严重错误　${e(v[k].error)}</p>`:'').join('')}</div>`).join('')}`).join('')
-    return `<section class="duel"><div class="eyebrow">主脑直接盲比</div><h2>交付和判断质量有变化吗？</h2>
+    return `<section class="duel"><div class="eyebrow">主脑直接盲比 · ${e(caption)}</div><h2>交付和判断质量有变化吗？</h2>
       <p class="deck">${e(conditions(a.manifest,b.manifest))}同题 ${d.n} 道。仅候选交卷 ${d.candidateOnly} 道，仅原版 ${d.baselineOnly} 道，双方都没交 ${d.bothFailed} 道。双方都交的 ${d.paired} 题中，${d.covered} 题已双评。${time}</p>
       <div class="panel pad"><div class="scroll"><table><thead><tr><th>主脑版本</th><th>交卷</th><th>超时</th><th>完成复判</th><th>被指出严重错误的可比题</th></tr></thead>
       <tbody>${row('原版',d.baselineStats,a)}${row('候选',d.candidateStats,b)}</tbody></table></div>

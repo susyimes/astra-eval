@@ -36,9 +36,20 @@ function snapshot(dbPath, portfolio, from, to) {
   try {
     db.exec('PRAGMA query_only = ON; BEGIN')
     const rows = (sql, ...args) => db.prepare(sql).all(portfolio, ...args)
+    const autonomous=!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='astra_strategy_sessions'").get()
     // Ledger timestamps use UTC ISO milliseconds. Capture a single WAL snapshot,
     // then release the reader before parsing patrol traces or calculating ratios.
     return {
+      // The allocator owns a separate model call even on an idle or failed
+      // ballot. Match its receipt by portfolio, clock, issuer and authority.
+      sessions: autonomous ? db.prepare(`
+        SELECT s.day, s.body, a.body plan
+        FROM astra_strategy_sessions s
+        LEFT JOIN astra_allocations a ON a.portfolio=s.portfolio AND a.slot=s.slot AND a.authority=s.authority
+          AND a.run='strategy/'||s.slot AND json_extract(a.body,'$.issuer')='strategy'
+          AND a.at>=s.at AND a.at<?
+        WHERE s.portfolio=? AND s.at>=? AND s.at<?`).all(to,portfolio,from,to) : null,
+      strategyWindow:{start,end,to},
       checks: rows(`
         SELECT c.at, c.run_id, c.body, p.at patrol_at, p.body patrol
         FROM agenda_cycle_checks c LEFT JOIN dynamic_patrol_runs p
@@ -110,9 +121,24 @@ function traceSummary(runs) {
   const evidence = { patrolsWithTrace: 0, patrolsAtTraceLimit: 0, patrolsWithFetch: 0, fetchAttempts: 0,
     fetchOk: 0, parsedFetches: 0, distinctUrls: 0, urlsInMultiplePatrols: 0 }
   const counts = new Map(), refs = new Map()
+  const drafts={observed:0,earliestMs:null,latestMs:null,self:0,optional:0,required:0,auto:0,reviewed:0,provisional:0}
   const reads = { attempts:0, ok:0, parsed:0, distinct:0, crossPatrol:0, repeatRef:0, identicalWithinPatrol:0 }
   for (const { patrol } of runs.values()) {
     const trace = array(patrol.trace)
+    const first=trace.find(e=>e?.status==='ok' && e.tool==='draft')
+    if(first) {
+      let note
+      try {note=JSON.parse(first.input)} catch { /* truncated trace */ }
+      if(Number.isSafeInteger(note?.ms)&&note.ms>=0&&Number.isSafeInteger(note.turn)&&note.turn>0&&
+        ['self','optional','required','auto'].includes(note.mode)) {
+        drafts.observed++
+        drafts[note.mode]++
+        drafts.earliestMs=Math.min(drafts.earliestMs??note.ms,note.ms)
+        drafts.latestMs=Math.max(drafts.latestMs??note.ms,note.ms)
+        if(trace.some(e=>e?.tool==='countercheck'&&e.status==='ok')) drafts.reviewed++
+        if(trace.some(e=>e?.tool==='provisional'))drafts.provisional++
+      }
+    }
     if (trace.length) evidence.patrolsWithTrace++
     if (trace.length >= 60) evidence.patrolsAtTraceLimit++
     const inRun = new Set(), seen = new Set(), queries = new Set()
@@ -149,6 +175,7 @@ function traceSummary(runs) {
   }
   reads.distinct=refs.size
   reads.crossPatrol=[...refs.values()].filter(n=>n>1).length
+  if(drafts.observed)evidence.drafts=drafts
   evidence.reads=reads
   evidence.distinctUrls = counts.size
   evidence.urlsInMultiplePatrols = [...counts.values()].filter(n => n > 1).length
@@ -245,12 +272,42 @@ function actionSummary(cards, references, to) {
   return actions
 }
 
-function strategySummary({ log, allocations, fullDays, usage, spend }, runs) {
+function independentAllocation(sessions,{start,end,to}) {
+  if(!sessions) return undefined
+  const status={allocated:0,idle:0,failed:0,stale:0,incomplete:0,other:0}
+  const out={sessions:sessions.length,status,matched:0,grants:0,cap:0,reserveReview:0,
+    outsideCap:0,deferrals:0,shelved:0,fullDayDebits:0}
+  for(const row of sessions) {
+    const s=parse(row.body)
+    if(row.day>=start&&row.day<end)out.fullDayDebits++
+    // A later verdict must not leak into an earlier audit.
+    const done=Number.isFinite(Date.parse(s.ended))&&Date.parse(s.ended)<Date.parse(to)
+    const state=done?s.status:'incomplete'
+    increment(status,state)
+    if(!['allocated','idle'].includes(state)||!row.plan)continue
+    const plan=parse(row.plan).plan
+    if(!Array.isArray(plan?.grants))continue
+    out.matched++
+    out.deferrals+=array(plan.defer).length
+    out.shelved+=array(plan.shelve).length
+    for(const g of plan.grants) {
+      if(!Number.isSafeInteger(g?.calls)||g.calls<=0) continue
+      out.grants++
+      out.cap+=g.calls
+      if(g.review===true)out.reserveReview++
+      if(Number.isSafeInteger(g.outsideCalls)&&g.outsideCalls>=0&&g.outsideCalls<=g.calls)
+        out.outsideCap+=g.outsideCalls
+    }
+  }
+  return out
+}
+
+function strategySummary({ log, allocations, fullDays, usage, spend, sessions, strategyWindow }, runs) {
   // Already grouped by (job, event), so repeated reviews count one job.
   const jobs = new Set(log.map(row => row.job))
   const jobCount = event => log.filter(row => row.event === event).length
   const events = event => log.reduce((n, row) => n + (row.event === event ? row.n : 0), 0)
-  const plans = allocations.filter(row => runs.has(row.run))
+  const plans = allocations.filter(row => runs.has(row.run)&&parse(row.body).issuer!=='strategy')
   let grantedCalls = 0
   for (const plan of plans) {
     for (const grant of array(parse(plan.body).plan?.grants)) {
@@ -262,6 +319,8 @@ function strategySummary({ log, allocations, fullDays, usage, spend }, runs) {
     reviewJobs: jobCount('review'), rethinkJobs: jobCount('rethink'), relateJobs: jobCount('relate'),
     decisionJobs: jobCount('decision'), visionJobs: jobCount('vision'), quietJobs: jobCount('quiet'),
     failedJobs: jobCount('failed'), allocations: plans.length, grantedCalls,
+    handoverJobs:jobCount('handover'),handovers:events('handover'),
+    independent:independentAllocation(sessions,strategyWindow),
     fullDays, allModes: { days: usage.days, reservedCalls: usage.reservedCalls }, spendDays: spend.length,
     reservedCalls: spend.length ? spend.reduce((n, row) => n + row.calls, 0) : null
   }
@@ -286,6 +345,7 @@ export function auditField({ dbPath, portfolio = 'personal', from, to }) {
       '范围外发现由模型自报。取证只统计巡查保留的工具轨迹，最多 60 项。跨轮重复按成功抓取中可解析的完整网址精确匹配，无法判断是否浪费或形成新洞见。',
       '关注项集中度只统计提议新增或更新且带显式标识的巡查，每项每轮计一次。重复维护未必意味着重复建议，提议也未必生效。',
       '关联卡涵盖更新。新卡按关联时间与创建时间一致且在窗口内计，同题按事项标识。状态只看新卡，窗口后更新的卡列为未知。用户或主脑标记均无法独立证明实际收益。',
+      ...(data.sessions?['独立分配按开始时刻计一次预扣。只认截止前同一时段、授权和来源的回执。拨款上限、已预留复核、执行事件和实际预扣分别统计。独立分配预扣包含在总账中，未计入研究分账。']:[]),
       '战略任务按窗口内有日志的影子研究去重，各事件可重叠，不保证源自同轮巡查。分配是关联巡查授权，模型事件是日志条数。预扣按有记录的东八区完整自然日分别统计影子分账和含手动的全模式总账，两者不可相加。'
     ]
   }

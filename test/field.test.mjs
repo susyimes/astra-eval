@@ -37,7 +37,7 @@ function fixture(t, seed) {
       insert('agenda_cycle_checks', portfolio, at, run, { origin: 'scheduled', status: 'ran', ...props })
     const patrol = (run, at, props = {}, portfolio = 'personal') =>
       insert('dynamic_patrol_runs', portfolio, run, at, props)
-    seed?.({ check, patrol, insert })
+    seed?.({ check, patrol, insert, db })
   } finally { db.close() }
   return { dbPath, from, to }
 }
@@ -197,4 +197,58 @@ test('unsupported dates and missing databases fail without creating a file, empt
   const { schedule, strategy, patrol } = auditField(opts)
   assert.deepEqual(schedule.latencyMs, { samples: 0, p50: null, p95: null })
   assert.deepEqual([schedule.recorded, patrol.runs, strategy.jobs, strategy.reservedCalls], [0, 0, 0, null])
+})
+
+test('independent grants match the original issuer, window and authority without a patrol',t=>{
+  const opts=fixture(t,({db,insert})=>{
+    db.exec(`CREATE TABLE astra_strategy_sessions(portfolio,slot INTEGER,authority,day,at,body);
+      ALTER TABLE astra_allocations ADD COLUMN slot;
+      ALTER TABLE astra_allocations ADD COLUMN authority`)
+    const start=(slot,status,at=midday,ended=later,owner='personal')=>
+      insert('astra_strategy_sessions',owner,slot,'authority','2026-01-02',at,{status,ended,reason:privateLabel})
+    const plan=(slot,grants,authority='authority',issuer='strategy',at=later)=>
+      insert('astra_allocations','personal','strategy/'+slot,at,{issuer,plan:{grants}},slot,authority)
+    start(1,'allocated')
+    plan(1,[{study:privateLabel,calls:10,outsideCalls:2,review:true},{calls:7}])
+    start(2,'idle');plan(2,[])
+    start(3,'failed')
+    start(4,'stale')
+    start(5,'allocated',midday,to);plan(5,[{calls:750}],'authority','strategy',to)
+    start(6,'allocated');plan(6,[{calls:700}],'another')
+    start(7,'allocated');plan(7,[{calls:800}],'authority','patrol')
+    start(8,'allocated',midday,later,'other');plan(8,[{calls:900}])
+    start(9,'allocated',to);plan(9,[{calls:950}])
+    insert('astra_jobs','personal','one',{mode:'shadow'})
+    insert('astra_log','personal','one',later,{event:'handover',detail:privateLabel})
+    insert('astra_log','personal','one',later,{event:'handover',detail:privateLabel})
+    insert('astra_usage','personal','2026-01-02',23)
+    insert('astra_spend','personal','2026-01-02','followup',16)
+  })
+  const a=auditField(opts), s=a.strategy, i=s.independent
+  assert.deepEqual([s.allocations,s.grantedCalls,s.reservedCalls,s.allModes.reservedCalls],[0,0,16,23])
+  assert.deepEqual([i.sessions,i.matched,i.grants,i.cap,i.fullDayDebits],[7,2,2,17,7])
+  assert.deepEqual(i.status,{allocated:3,idle:1,failed:1,stale:1,incomplete:1,other:0})
+  assert.deepEqual([i.reserveReview,i.outsideCap,s.handovers,s.handoverJobs],[1,2,2,1])
+  const part=auditField({...opts,from:midday}).strategy
+  assert.deepEqual([part.independent.fullDayDebits,part.independent.sessions,part.reservedCalls],[0,7,null])
+  assert.ok(!JSON.stringify(a).includes(privateLabel))
+})
+test('first structured draft per patrol cannot leak raw notes or imply unobserved reviews',t=>{
+  const a=auditField(fixture(t,({check,patrol})=>{
+    const draft=(mode,ms)=>({tool:'draft',status:'ok',input:JSON.stringify({mode,ms,turn:2,basis:privateLabel})})
+    const ok={tool:'countercheck',status:'ok'}
+    for(const [i,trace] of [
+      [draft('optional',200),draft('self',500),ok,ok],
+      [draft('required',310),{tool:'countercheck',status:'failed'}],
+      [draft('self',100)],[draft('optional',160),{tool:'provisional'}],
+      [draft(privateLabel,200)],[draft('auto',-1)], [ok],[{tool:'draft',status:'ok',input:'{'}]
+    ].entries()){
+      check('r'+i,midday)
+      patrol('r'+i,midday,{trace})
+    }
+  }))
+  assert.deepEqual(a.evidence.drafts,{observed:4,earliestMs:100,latestMs:310,self:1,optional:2,required:1,
+    auto:0,reviewed:1,provisional:1})
+  assert.equal(a.strategy.independent,undefined)
+  assert.ok(!JSON.stringify(a).includes(privateLabel))
 })

@@ -58,6 +58,20 @@ function compare(field) {
       ${Object.entries(w.patrol.byKernel).filter(([,n])=>n).map(([k,n])=>`${e(k)} × ${n}`).join('，')||'无有效巡查'}</p>`).join('')}
     <p class="muted">不同日期的任务、托付、代码和内核可能同时变化。这里不能把前后差异归因于模型切换。7 天与两个短窗口重叠。</p></details>`
 }
+function independentDetails(c) {
+  const a=c.strategy.independent,d=c.evidence.drafts
+  if(!a&&!d)return ''
+  const blocks=[]
+  if(a){
+    const s=a.status
+    blocks.push(`独立分配调用 ${a.sessions} 次，决定投入 ${s.allocated} 次，主动留空 ${s.idle} 次。失败 ${s.failed} 次，失效 ${s.stale} 次，截止时尚无完整回执 ${s.incomplete} 次。`)
+    if(a.matched)blocks.push(`核对到 ${a.matched} 份分配单，授权 ${a.grants} 项研究，合计上限 ${a.cap} 次，其中 ${a.reserveReview} 项显式预留复核。这是额度安排，实际扣费另计。`)
+    if(c.strategy.handovers)blocks.push(`${c.strategy.handoverJobs} 项研究有 ${c.strategy.handovers} 次假设交接。交接本身不会立项。`)
+  }
+  if(d)blocks.push(`巡查有 ${d.observed} 轮记录完整初稿，自查 ${d.self} 轮，实际取得复判回执 ${d.reviewed} 轮，保留待核稿 ${d.provisional} 轮。首次成稿`+
+    (d.observed===1?'约 '+Math.round(d.earliestMs/1000)+' 秒。':'用时 '+Math.round(d.earliestMs/1000)+' 至 '+Math.round(d.latestMs/1000)+' 秒。'))
+  return '<div class="callout"><strong>资源与交接</strong>'+blocks.map(s=>'<p>'+e(s)+'</p>').join('')+'</div>'
+}
 function fieldSection(field,editor) {
   const {current:c,week:w,ratings:r,independent:i}=field
   const s=c.strategy, f=c.patrol.watchFocus, a=w.actions
@@ -81,7 +95,7 @@ function fieldSection(field,editor) {
     <li><span>由主脑标完成</span><b>${a.brainDone}</b></li>
     <li><span>由本人标完成</span><b>${a.ownerDone}</b></li></ul>
     <p class="muted">窗口结束后再更新、无法还原当时状态的有 ${a.censored} 张。阅读、采纳、拒绝和最终收益需要分别取证。</p></article></div>
-    <div class="callout"><strong>集中度</strong><p>同一关注项在 ${f.largestItemRuns}/${c.patrol.runs} 轮中被提议更新。共有 ${f.distinctItems} 个带标识的关注项。维护同一项可能有新证据，不足以判定重复打扰。</p></div>
+    ${independentDetails(c)}<div class="callout"><strong>集中度</strong><p>同一关注项在 ${f.largestItemRuns}/${c.patrol.runs} 轮中被提议更新。共有 ${f.distinctItems} 个带标识的关注项。维护同一项可能有新证据，不足以判定重复打扰。</p></div>
     ${c.evidence.reads?`<div class="callout"><strong>材料复查</strong><p>共 ${c.evidence.reads.attempts} 次读取，${c.evidence.reads.ok} 次成功。能解析的 ${c.evidence.reads.parsed} 次读取涉及 ${c.evidence.reads.distinct} 个来源标识，其中 ${c.evidence.reads.crossPatrol} 个跨轮重访。同轮重读相同来源 ${c.evidence.reads.repeatRef} 次，参数完全相同的有 ${c.evidence.reads.identicalWithinPatrol} 次。分段取证也会重读同一来源。</p></div>`:''}
     ${editor.trace?`<div class="callout"><strong>归因核查</strong><p>${e(editor.trace)}</p></div>`:''}
     ${compare(field)}

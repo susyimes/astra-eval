@@ -57,8 +57,8 @@ export function versionPanel(s) {
     <div class="metrics">
     ${metric('原版交卷',s.baseline+' / '+s.n,'保留原始答卷与超时记录')}
     ${metric('新版交卷',s.candidate+' / '+s.n,'只有最终判断计入交卷')}
-    ${metric('同题用时差',speed,s.timed+' 题新版减原版的中位数')}
-    ${metric('双方完成且已双评',s.graded+' / '+s.paired,'只看两版主脑的匿名比较')}</div>
+    ${metric('同题用时差',speed,s.timed?s.timed+' 题新版减原版的中位数':'缺少同题的两份完成时间')}
+    ${metric('双方完成且已双评',s.paired?s.graded+' / '+s.paired:'无共同交卷',s.paired?'只看两版主脑的匿名比较':'没有可用于判断优劣的成对答卷')}</div>
     <div class="panel pad">${s.graded?`<p>在可比的 ${s.graded} 题中，新版获选 ${v.candidate} 题，原版 ${v.baseline} 题，${v.tie} 题相当，${v.mixed} 题评审有分歧，${v.neither} 题均不采用。</p>`:''}
     ${s.paired?`<p>双方交卷的 ${s.paired} 题中，原版建议即时提醒 ${s.notify.baseline} 次，新版 ${s.notify.candidate} 次。评测没有实际投递。</p>`:''}
     ${s.proposals.n?`<p>双方都记录了行动卡的 ${s.proposals.n} 题中，原版起草 ${s.proposals.baseline} 张，新版 ${s.proposals.candidate} 张。卡片数无法说明本人实际要批准几次。</p>`:''}

@@ -13,7 +13,7 @@ node src/cli.mjs check --root $root --sets studio,frontier
 npm run check:integration
 ```
 
-离线检查验证问题时点、重复题、成对情境只改一条记录、未来信息、评分隔离和运行清单。集成检查在隔离进程中替换 CLI 传输，看到第一条请求后立即结束，不写模型配置。它核对本项目内置的四套题，若另加题集，可用 `check --sets 新题集名` 单独预检。
+离线检查验证问题时点、重复题、成对情境只改一条记录、未来信息、评分隔离和运行清单。集成检查在隔离进程中替换 CLI 传输，看到第一条请求后立即结束，不写模型配置。它核对本项目内置的五套题，若另加题集，可用 `check --sets 新题集名` 单独预检。
 
 若主脑也在开发，推荐使用单独的本地副本。需要含 `test/astra-adviser-lab.mjs` 的已构建主脑版本、匹配的工作区依赖以及本机可用的 Codex CLI。可在独立副本内执行主脑自己的安装和构建步骤。首次项目在 `.local/astra-4be4cee` 保留已核验的未联网副本。不要在本仓库公开这份副本。
 
@@ -147,6 +147,16 @@ node src/cli.mjs verify --run next --references pilot --duels changed
 
 首次成稿来自主脑记录的完整内部判断。报告分别列出选择自查、选择复判、取得复判回执和最终交卷。超时只留下草稿的题仍按失败处理。旧构建缺少草稿记录时不补估，早期的复判计数还可能包含单纯查阅反证材料。
 
+### 单独验证主脑对主脑的比较
+
+若新运行只使用 `--arms astra`，它没有新的直答，也就不适合用常规报告验证完整性。先对每个题组完成 `duel` 和 `duel-score`。没有共同交卷的整组省略 `--readings`，不要补写评语。一次可以核对来自多个旧运行的比较。
+
+```powershell
+node src/cli.mjs duel-check --run next --duels changed,another-check
+```
+
+这个命令不改动原记录。它重新验证逐题答卷与反序评审，按原版构建、时限、轮数与变体分开，列出到时限一半时的完成数、两位评审都标记严重问题的题号和不可比的题。两位评审可能指出不同的问题，仍需查看评语。缺题时 `complete` 为 false，退出码 2。重复题、借用其他运行的选票、来源变化会报错。整卷有终态不代表全部交付，交卷速度与质量分别判断。实验采用标准由具体项目事前决定。
+
 ### 验证已生成的报告
 
 ```powershell
@@ -165,6 +175,22 @@ node src/cli.mjs report --run pilot
 ```
 
 同一反馈连续导入只记一次。改选后再次改回会留下新的导入记录，汇总按每条最近导入的选择更新。重新生成报告会保留映射，早先导出的反馈仍能核验。评价新版本时，请用新编号和新盲题。
+
+### 两版自主战略回放
+
+`strategy` 从主脑回放目录读取同题的 `.input.json` 和 `-D.json`。D 代表独立分配和待证问题都已启用。它还会核对开场材料、研究与巡查预算、原始问题、构建回执和实际消耗。只收完整回放，不读取中途的 `.partial`。每次只比较一对构建，同题不能重复进入统计。
+
+先在主脑仓库分别用两个冻结构建运行 `test/astra-autonomy-lab.mjs`，两份清单的 snapshot 指向同一个只读快照，output 指向各自的结果目录。以下例子假设清单在评测仓库下的 `.local` 内，output 分别为 `old` 和 `new`。请按实际情况替换题组编号。主脑的 `--live` 会向配置的模型服务发送当时可见的内容，须在本人已授权的范围内执行。两次评审顺序相反，解码会重验材料和选项。解码文件含解释文字，仅限本地。
+
+```powershell
+node ../god-core-agent/test/astra-autonomy-review.mjs .local/new.json --against .local/old.json --live
+node ../god-core-agent/test/astra-autonomy-review.mjs .local/new.json --against .local/old.json --decode > .local/readings.jsonl
+node src/cli.mjs strategy --run next --baseline .local/old --candidate .local/new --groups sample1,sample2 --readings .local/readings.jsonl
+node src/cli.mjs report --run next
+node src/cli.mjs verify --run next
+```
+
+`--readings` 也可指向多个逗号分隔的解码文件。省略时只统计回放行为。主报告内的 `strategy.json` 一次封存，原题正文、用户原话、拨款理由和评语都不复制进去。可在本地 `editor.json` 按题组顺序配置 `strategyLabels`。重新执行相同的 `strategy` 命令会对照源文件与封存摘要，`verify` 只重验本地摘要和生成页面。问卷来源和评审身份的真实性仍依赖原始实验记录。
 
 ## 六　文件边界
 

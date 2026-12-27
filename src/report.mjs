@@ -9,6 +9,8 @@ import { esc as e, page, topbar, clockCN, fmt } from './page.mjs'
 import { initWait, deliveryAt, splitVotes, pairedAttention, combinedView, combinedPanel } from './delivery.mjs'
 import { loadSensitivity } from './sensitivity.mjs'
 import { verifiedDuel } from './duel.mjs'
+import { loadStrategy } from './strategy.mjs'
+import { strategySection } from './strategy-view.mjs'
 import { versionPanel,versionSummary } from './version-view.mjs'
 import { draftSummary } from './drafts.mjs'
 import { duelSection } from './duel-view.mjs'
@@ -145,7 +147,7 @@ function toggleCases(){
     parent.querySelector('.empty').hidden=!!visible
   })
 }
-function reportPage({studies,probes=[],baselines=[],comparisons=[],field,editor={},feedback,panel,trajectory}) {
+function reportPage({studies,probes=[],baselines=[],comparisons=[],strategy,field,editor={},feedback,panel,trajectory}) {
   const combined=combinedView(studies)
   const visible=[...studies,...probes,...baselines]
   if(baselines.length) {
@@ -160,12 +162,13 @@ function reportPage({studies,probes=[],baselines=[],comparisons=[],field,editor=
   const version=versionSummary(studies,baselines,comparisons)
   const links=[['top','总览']]
   if(version)links.push(['versions','换版'])
+  if(strategy)links.push(['strategy','战略'])
   if(field)links.push(['field','运行'])
   if(studies.length)links.push([combined?'all-trials':'lab0','盲评'])
   if(probes.length||editor.timing||editor.experiment||editor.diagnostics?.length)links.push(['diagnosis','诊断'])
   links.push(['method','口径'])
   const top=studies.length?topbar(links,'亲自判断','owner.html'):topbar(links,'查看口径','#method')
-  const html=top+'<main id="top">'+hero(field,editor,studies[0]?.stats,combined?.summary)+editorial(editor)+versionPanel(version)+
+  const html=top+'<main id="top">'+hero(field,editor,studies[0]?.stats,combined?.summary)+editorial(editor)+versionPanel(version)+strategySection(strategy,editor.strategyLabels,editor.strategyNotes)+
     (field&&studies.length&&editor.real?.length?'<div class="feedback-entry"><a href="owner.html#actual">我想记录哪条建议真的帮到了我 →</a></div>':'')+
     (field?fieldSection(field,editor)+trajectorySection(field,trajectory,editor.paths)+panelSection(field,panel):'')+combinedPanel(combined)+studies.map((x,i)=>caseSection(x,{...editor.labs?.[i],labels:editor.labels,compact:!!combined},i)).join('')+
     diagnosticSection(studies,probes,editor)+duelSection(visible,comparisons,editor)+opportunity(editor)+feedbackSection(feedback)+methodSection(visible,field,editor)+
@@ -188,7 +191,8 @@ function render(dir,{also=[],probes=[],duels=[],references=[],field,editor}={},r
   const trajectory=existsSync(pathsFile)?read(pathsFile):null
   const comparisons=duels.map(verifiedDuel)
   const baselines=references.map(loadStudy)
-  const html=reportPage({studies,probes:diagnostic,baselines,comparisons,field:ledger,editor:plan,feedback,panel,trajectory})
+  const strategy=loadStrategy(dir)
+  const html=reportPage({studies,probes:diagnostic,baselines,comparisons,strategy,field:ledger,editor:plan,feedback,panel,trajectory})
   const primary=studies[0]
   const owner=primary?provisionOwner(dir,primary.manifest,primary.stats.rows,plan.real||[],readOnly):null
   const stats=[...studies,...diagnostic].map(({name,manifest,stats,sensitivity})=>{
@@ -198,7 +202,7 @@ function render(dir,{also=[],probes=[],duels=[],references=[],field,editor}={},r
     return {name,manifest:hash(manifest),delivery,drafts:draftSummary(rows),pairedAttention:pairedAttention(rows),disagreement:splitVotes(rows),sensitivity,...rest}
   })
   const headToHead=comparisons.map(({results,contrasts,...rest})=>rest)
-  const files={'report.html':html,'summary.json':JSON.stringify({stats,overall:combinedView(studies)?.summary,versions:versionSummary(studies,baselines,comparisons),feedback,headToHead},null,2)+'\n'}
+  const files={'report.html':html,'summary.json':JSON.stringify({stats,overall:combinedView(studies)?.summary,versions:versionSummary(studies,baselines,comparisons),strategy,feedback,headToHead},null,2)+'\n'}
   if(owner) files['owner.html']=owner
   return {files,studies,diagnostic,comparisons}
 }

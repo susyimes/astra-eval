@@ -14,6 +14,7 @@ const help = [
   'Astra Eval  ·  Node 24+',
   'check   [--sets studio,frontier] [--root ../god-core-agent] [--offline]',
   'run     --run R --sets studio,frontier --live [--workers 2] [--arms astra,direct] [--continue-timeouts]',
+  'strategy --run R --baseline DIR --candidate DIR --groups ID,ID [--readings DECODED.jsonl]',
   'audit   --run R --from ISO --to ISO [--db PATH] [--readings FILE,FILE] [--notes FILE]',
   'panel   --run R --from ISO --to ISO [--db PATH]   (private local field packet)',
   'panel-score --run R --readings FILE,FILE',
@@ -23,6 +24,7 @@ const help = [
   'budget  --run S --parent R --groups PAIR[,PAIR] --turns 3 --live',
   'duel    --run D --baseline R --candidate S --groups PAIR[,PAIR]',
   'duel-score --run D [--readings FILE,FILE]',
+  'duel-check --run S --duels D1,D2  (read-only, candidate-only reruns)',
   'blind   --run R --tag T --out FILE [--groups PAIR[,PAIR]] [--against TAG] [--singles]',
   'amend   --run R --sets SET --reason TEXT',
   'sensitivity --run R --tags T1,T2 --readings FILE,FILE',
@@ -99,6 +101,12 @@ async function main() {
       log({counts:result.counts,consensus:result.consensus})
       return
     }
+    case 'strategy': {
+      const {strategyAudit}=await import('./strategy.mjs')
+      log(strategyAudit(dir,resolve(need('baseline')),resolve(need('candidate')),csv(need('groups')),
+        v.readings?v.readings.split(','):[]))
+      return
+    }
     case 'audit': {
       const dbPath=resolve(v.db??join(root,'.agent-data','state.sqlite'))
       ensure(existsSync(dbPath),'Ledger not found')
@@ -134,6 +142,13 @@ async function main() {
     case 'duel-score': {
       const {resolveDuel}=await import('./duel.mjs')
       log(resolveDuel(dir,v.readings?v.readings.split(','):[]))
+      return
+    }
+    case 'duel-check': {
+      const {checkDuels}=await import('./duel-check.mjs')
+      const summary=checkDuels(dir,csv(need('duels')))
+      log(summary)
+      if(!summary.complete)process.exitCode=2
       return
     }
     case 'blind': {

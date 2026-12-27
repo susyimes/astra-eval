@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert'
 import { hash,loadCases } from '../src/core.mjs'
 import { makeDuel,scoreDuel } from '../src/duel.mjs'
 import { duelSection } from '../src/duel-view.mjs'
+import { duelCoverage } from '../src/duel-check.mjs'
 
 function sources() {
   const cases=loadCases('studio').slice(0,2)
@@ -67,6 +68,64 @@ test('duel refuses a different mandate, changed evidence, missing attempts and d
   assert.throws(()=>makeDuel(a,x,groups),/terminal/)
   b.manifest.build.modelRequested='another'
   assert.throws(()=>makeDuel(a,b,groups),/configuration/)
+})
+
+test('candidate-only verification counts timeouts once and never borrows an unrelated vote',()=>{
+  const {a,b,groups}=sources()
+  for(const x of [a,b])x.manifest.cases=x.cases
+  const dirs=()=> {
+    const data=makeDuel(a,b,groups,'clock')
+    const tally=scoreDuel(data,data.packets.map(vote))
+    return {source:a,tally}
+  }
+  const e=dirs(),id=a.cases[0].id
+  const summary=duelCoverage(b,[e])
+  assert.equal(summary.complete,true)
+  assert.deepEqual(summary.summaries[0].halfway,{seconds:240,baseline:2,candidate:2})
+  assert.deepEqual(summary.summaries[0].bothFlagged.added,[])
+  assert.throws(()=>duelCoverage(b,[e,e]),/repeated/)
+  assert.throws(()=>duelCoverage(a,[e]),/Different/)
+  const votes=e.tally.results[0].votes
+  for(const v of votes)v.candidate.error='需要手工核实的重大风险'
+  assert.deepEqual(duelCoverage(b,[e]).summaries[0].bothFlagged.added,[id])
+  votes[1].first=votes[0].first
+  assert.throws(()=>duelCoverage(b,[e]),/reversed/)
+  a.results[id]={ok:false,issue:'timeout'}
+  const trial=duelCoverage(b,[dirs()])
+  assert.equal(trial.complete,true)
+  assert.equal(trial.summaries[0].counts.graded,1)
+  assert.deepEqual(trial.summaries[0].unpaired,[id])
+  assert.equal(trial.summaries[0].halfway.baseline,1)
+})
+
+test('coverage discloses omitted cases and splits baselines by configuration',()=>{
+  const {a,b}=sources()
+  const cases=loadCases('studio').slice(0,4)
+  for(const x of [a,b]){
+    x.cases=cases
+    x.manifest.cases=cases
+    for(const c of cases.slice(2)){
+      x.manifest.inputs[c.id]={goal:'same'}
+      x.results[c.id]={ok:false,issue:'timeout'}
+    }
+  }
+  const entry=(source,pair)=>{
+    const data=makeDuel(source,b,[pair],'audit')
+    return {source,tally:scoreDuel(data,data.packets.map(vote))}
+  }
+  const x=entry(a,cases[0].pair),z=entry(a,cases[2].pair)
+  const half=duelCoverage(b,[x])
+  assert.equal(half.complete,false)
+  assert.deepEqual(half.missing,cases.slice(2).map(c=>c.id))
+  assert.equal(duelCoverage(b,[x,z]).summaries.length,1)
+  const other=structuredClone(a)
+  other.manifest.build.astraCommit='other'
+  const y=entry(other,cases[2].pair)
+  const all=duelCoverage(b,[x,y])
+  assert.equal(all.summaries.length,2)
+  assert.equal(all.accounted,4)
+  assert.equal(all.summaries[1].counts.graded,0)
+  assert.throws(()=>duelCoverage(b,[x,entry(other,cases[0].pair)]),/Duplicate/)
 })
 
 test('comparison headlines distinguish a single controlled change from a different build',async()=>{

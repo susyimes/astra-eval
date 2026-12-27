@@ -36,24 +36,24 @@ try {
     }
     assert(await page.locator('.dot').evaluateAll(ds=>ds.every(d=>d.offsetHeight===d.offsetWidth)),'Dot size')
     await shot('home')
+    for(const selector of ['#versions','#strategy','#field','#all-trials','.study-paths','#diagnosis','.duel']) {
+      const el=page.locator(selector).first()
+      if(!(await el.count()))continue
+      await el.evaluate(n=>n.scrollIntoView({block:'start',behavior:'instant'}))
+      await checkWidth()
+      if(width!==320)await shot(selector.slice(1))
+      const detail=el.locator('details').first()
+      if(await detail.count()){
+        await detail.evaluate(n=>{n.open=true})
+        await checkWidth()
+        await detail.evaluate(n=>{n.open=false})
+      }
+    }
     const lab=page.locator('.lab').first()
     if(await lab.count()) {
       await lab.scrollIntoViewIfNeeded()
       await page.evaluate(()=>document.querySelector('.lab').scrollIntoView({block:'start',behavior:'instant'}))
       await shot('lab')
-      for(const selector of ['#all-trials','.study-paths','#diagnosis','.duel']) {
-        const el=page.locator(selector).first()
-        if(!(await el.count()))continue
-        await el.evaluate(n=>n.scrollIntoView({block:'start',behavior:'instant'}))
-        await checkWidth()
-        if(width!==320)await shot(selector.slice(1))
-        const detail=el.locator('details').first()
-        if(await detail.count()){
-          await detail.evaluate(n=>{n.open=true})
-          await checkWidth()
-          await detail.evaluate(n=>{n.open=false})
-        }
-      }
       for (const box of await page.locator('.wait-box').all()) {
         const slider=box.locator('input')
         const initial=await slider.inputValue()

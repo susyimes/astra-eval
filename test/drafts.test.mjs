@@ -59,6 +59,8 @@ test('references must back a visible verified comparison and stay out of live ca
   assert.equal(page.match(/class="case"/g).length,2)
   assert.match(page,/old · 复现实验编号/)
   assert.match(page,/双方都没交 2 道/)
+  assert.match(page,/无共同交卷/)
+  assert.match(page,/没有可用于判断优劣的成对答卷/)
   assert.equal(versionSummary([b],[a],[comparison]).graded,0)
   assert.equal(versionSummary([b],[a],[comparison,comparison]),undefined)
   assert.equal(versionSummary([b],[],[comparison]),undefined)

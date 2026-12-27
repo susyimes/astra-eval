@@ -2,7 +2,8 @@
 ;(()=>{
   const byId=id=>document.getElementById(id)
   const storageKey='astra-eval-'+study.packetId
-  const state={mode:study.blind.length?'blind':'actual',actual:0,blind:0}
+  const initialMode=location.hash==='#actual'&&study.actual.length?'actual':study.blind.length?'blind':'actual'
+  const state={mode:initialMode,actual:0,blind:0}
   const choices=new Map()
   const findItem=key=>[...study.actual,...study.blind].find(r=>r.key===key)
   let persisted=true

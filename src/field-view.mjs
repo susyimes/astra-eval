@@ -65,12 +65,13 @@ function fieldSection(field,editor) {
   const conditional=same?Array.from(new Set(same)).join('、'):''
   const research=c.patrol.deepResearch
   return `<section id="field"><div class="eyebrow">01　真实表现</div><h2>她在什么地方做出了判断？</h2>
-  <p class="deck">${clockCN(c.window.from)} 至 ${clockCN(c.window.to)}，北京时区。${r?`${r.shared.bridge} 轮被一致认为连接了不同项目。对于有多少轮说明了“看到什么就改做什么”，各评审分别给出 ${conditional} 轮。`:''}</p>
+  <p class="deck">${clockCN(c.window.from)} 至 ${clockCN(c.window.to)}，北京时区。${r?`首轮评审一致认出 ${r.shared.bridge} 次跨项目联系。写清“看到什么就改做什么”的判断，各自认出 ${conditional} 轮。${e(editor.bridge||'')}`:''}</p>
   <div class="two field-grid">
     <article class="panel"><div class="eyebrow">独立研究</div><h3>哪些想法进入了建议？</h3>
     <ul class="lined">
     <li><span>实际有模型调用的后台任务</span><b>${i.withModel}</b></li>
     <li><span>发生独立重选的任务</span><b>${s.rethinkJobs}</b></li>
+    <li><span>有语义关联 / 记忆回查记录</span><b>${s.relateJobs} / ${i.withRecall}</b></li>
     <li><span>既有重选又有静默结案</span><b>${i.withRethinkAndQuiet}</b></li>
     <li><span>既调用模型又有决策事件</span><b>${i.withModelAndDecision}</b></li>
     </ul><p class="muted">按有日志的研究任务统计，事件可重叠。另有 ${research.finished} 次巡查关联深研，其中 ${research.revised} 次替换当轮结论。后台研究与巡查分别计数。</p></article>

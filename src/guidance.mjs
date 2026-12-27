@@ -29,3 +29,21 @@ export function amend(dir,updated,reason) {
   save(join(dir,'guidance.json'),patch)
   return {count:Object.keys(rubrics).length,patch:hash(patch)}
 }
+
+export function inheritGuidance(parent,dir) {
+  const original=loadRun(parent),child=loadRun(dir)
+  ensure(child.parent===hash(original),'Wrong study for inherited guidance')
+  const patch=currentGuidance(parent)
+  const parentCases=guidanceFor(original,patch)
+  const required=child.cases.map(c=>parentCases.find(x=>x.id===c.id))
+  ensure(required.every((p,i)=>p && hash({...p,rubric:child.cases[i].rubric})===hash(child.cases[i])),
+    'Parent and diagnostic evidence differ')
+  const prior=currentGuidance(dir)
+  if(prior){
+    ensure(hash(guidanceFor(child,prior))===hash(required),'Diagnostic guidance differs from parent')
+    return {count:0}
+  }
+  if(hash(child.cases)===hash(required)) return {count:0}
+  ensure(patch,'Unexplained diagnostic assessment change')
+  return amend(dir,required,patch.reason)
+}

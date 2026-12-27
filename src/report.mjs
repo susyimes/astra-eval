@@ -6,6 +6,11 @@ import { evaluate } from './stats.mjs'
 import { linkDiagnostic } from './context.mjs'
 import { provisionOwner, ownerSummary } from './owner.mjs'
 import { esc as e, page, topbar, clockCN, fmt } from './page.mjs'
+import { initWait, deliveryAt, splitVotes } from './delivery.mjs'
+import { loadSensitivity } from './sensitivity.mjs'
+import { verifiedDuel } from './duel.mjs'
+import { duelSection } from './duel-view.mjs'
+import { trajectorySection } from './trajectory-view.mjs'
 import { panelSection } from './slices.mjs'
 import { hero, fieldSection, feedbackSection } from './field-view.mjs'
 import { caseSection } from './case-view.mjs'
@@ -14,7 +19,7 @@ import { title, answer, caseLabel, short } from './answer-view.mjs'
 function loadStudy(dir) {
   const path=join(dir,'context.json')
   const result=evaluate(dir), amendment=currentGuidance(dir)
-  return {...result,name:basename(dir),context:existsSync(path)?read(path):[],displayCases:guidanceFor(result.manifest,amendment),amendment:amendment?.reason}
+  return {...result,sensitivity:loadSensitivity(dir,result),name:basename(dir),context:existsSync(path)?read(path):result.manifest.visibility??[],displayCases:guidanceFor(result.manifest,amendment),amendment:amendment?.reason}
 }
 function scenarioTiming(m,s,rule) {
   const c=m.cases.find(x=>x.id===rule.id)
@@ -39,21 +44,28 @@ function diagnosticSection(studies,probes,editor) {
   const expanded=probes.map(probe=>{
     const base=studies.find(x=>hash(x.manifest)===probe.manifest.parent)
     ensure(base,'Diagnostic must reference a displayed study')
+    ensure(probe.displayCases.every(c=>{
+      const source=base.displayCases.find(item=>item.id===c.id)
+      return source && hash(c)===hash(source)
+    }),'Diagnostic guidance or evidence differs from parent')
     return {base,probe,comparison:linkDiagnostic(base,probe)}
   })
   const timing=x=>`${e(short(x))}${Number.isInteger(x?.operations)?' · '+x.operations+' 次':''}`
   const table=expanded.length?`<div class="panel pad"><div class="scroll"><table>
-    <thead><tr><th>题目</th><th>单项改动</th><th>原主脑</th><th>改动后</th><th>原直答</th></tr></thead>
+    <thead><tr><th>题目</th><th>单项改动</th><th>原主脑</th><th>改动后</th><th>改动后复判</th><th>原直答</th></tr></thead>
     <tbody>${expanded.map(({base,probe,comparison})=>comparison.map(row=>{
       const name=caseLabel(base.manifest.cases.find(c=>c.id===row.id),editor.labels)
+      const attempt=probe.stats.rows.find(r=>r.id===row.id).astra
+      const capped=attempt?.review==='failed' && attempt.gaps?.includes('本轮已到调用上限，未另行复判草稿。')
+      const check=!attempt?.ok?'—':attempt.review==='ok'?'完成':capped?'已达轮数上限':attempt.review==='failed'?'未完成':'无记录'
       return `<tr><td>${e(name)}</td><td>${e(variantLabel(probe.manifest))}</td>
-        <td>${timing(row.base)}</td><td>${timing(row.packed)}</td><td>${e(short(row.direct))}</td></tr>`
+        <td>${timing(row.base)}</td><td>${timing(row.packed)}</td><td>${check}</td><td>${e(short(row.direct))}</td></tr>`
     }).join('')).join('')}</tbody></table></div>
-    <p class="muted">每格为交卷用时和观察操作数。超时同样占用 480 秒上限。各变体单独运行，复用同题原始直答。一次只改变开场是否补齐历史，或改变主脑可以调用模型的轮数。未改正式配置。</p></div>`:''
+    <p class="muted">主脑列为交卷用时和观察操作数。复判按首条独立核对记录区分完成、未完成和无记录。每题上限 480 秒。各变体单独运行，复用同题原始直答。一次只改变开场是否补齐历史，或改变主脑可以调用模型的轮数。未改正式配置。</p></div>`:''
   const details=expanded.map(({probe})=>{
     const s=probe.stats
     if (!s.availability.astra.returned) return ''
-    return `<details class="detail-card panel"><summary>${e(variantLabel(probe.manifest))} · 查看复测答案和盲评</summary>
+    return `<details class="detail-card panel"><summary>${e(variantLabel(probe.manifest))} · ${e(editor.labels?.[s.rows[0].id]?.split(' · ')[0]||probe.name)} 等 · 查看复测答案和盲评</summary>
       ${s.rows.filter(x=>x.astra?.ok).map(r=>`<h4>${e(editor.labels?.[r.id]||r.id)}　·　${title[r.pick]}</h4>
       <div class="two">${answer(r.astra,'astra')}${answer(r.direct,'direct')}</div>
       ${r.votes.map(v=>`<p><b>${e(v.reviewer)} · A 为${title[v.first]} · ${title[v.pick]}</b>　${e(v.why)}</p>`).join('')}`).join('')}</details>`
@@ -88,7 +100,12 @@ function methodSection(studies,field,editor) {
       const {build:b}=x.manifest
       return `<details><summary>${e(x.name)} · 复现实验编号</summary><p>主脑版本　<code>${e(b.astraCommit)}</code></p>
       <p>模型设置　${e(b.kernel)} / ${e(b.modelRequested)}　推理设置　${e(b.effortConfigured||'随默认')}　主脑上限 ${x.manifest.turns} 轮</p>
-      <p>构建　<code>${e(b.buildHash)}</code></p><p>评测适配器　<code>${e(b.adapterHash)}</code></p><p>题库　<code>${e(x.manifest.caseHash)}</code></p></details>`
+      <p>构建　<code>${e(b.buildHash)}</code></p><p>评测适配器　<code>${e(b.adapterHash)}</code></p>
+      <p>原始题库　<code>${e(x.manifest.caseHash)}</code></p>
+      <p>生效题库及评分依据　<code>${hash(x.displayCases||x.manifest.cases)}</code></p>
+      ${x.manifest.variant?`<p>诊断条件　${e(variantLabel(x.manifest))}　<code>${e(x.manifest.variantHash)}</code></p>
+        <p>原运行　<code>${e(x.manifest.parent)}</code></p>`:''}
+      <p>本次清单　<code>${hash(x.manifest)}</code></p></details>`
     }).join('')}
     </div></section>`
 }
@@ -103,7 +120,7 @@ function toggleCases(){
     parent.querySelector('.empty').hidden=!!visible
   })
 }
-function reportPage({studies,probes=[],field,editor={},feedback,panel}) {
+function reportPage({studies,probes=[],comparisons=[],field,editor={},feedback,panel,trajectory}) {
   const links=[['top','总览']]
   if(field)links.push(['field','运行'])
   if(studies.length)links.push(['lab0','盲评'])
@@ -111,12 +128,13 @@ function reportPage({studies,probes=[],field,editor={},feedback,panel}) {
   links.push(['method','口径'])
   const top=studies.length?topbar(links,'亲自判断','owner.html'):topbar(links,'查看口径','#method')
   const html=top+'<main id="top">'+hero(field,editor,studies[0]?.stats)+editorial(editor)+
-    (field?fieldSection(field,editor)+panelSection(field,panel):'')+studies.map((x,i)=>caseSection(x,{...editor.labs?.[i],labels:editor.labels},i)).join('')+
-    diagnosticSection(studies,probes,editor)+opportunity(editor)+feedbackSection(feedback)+methodSection(studies,field,editor)+
+    (field&&studies.length&&editor.real?.length?'<div class="feedback-entry"><a href="owner.html#actual">我想记录哪条建议真的帮到了我 →</a></div>':'')+
+    (field?fieldSection(field,editor)+trajectorySection(field,trajectory,editor.paths)+panelSection(field,panel):'')+studies.map((x,i)=>caseSection(x,{...editor.labs?.[i],labels:editor.labels},i)).join('')+
+    diagnosticSection(studies,probes,editor)+duelSection([...studies,...probes],comparisons,editor)+opportunity(editor)+feedbackSection(feedback)+methodSection([...studies,...probes],field,editor)+
     '<footer><span>Astra Eval　·　本机独立评测</span><a href="#top">回到开头 ↑</a></footer></main>'
-  return page('主脑表现',html,'('+toggleCases.toString()+')()')
+  return page('主脑表现',html,'('+toggleCases.toString()+')();('+initWait.toString()+')()')
 }
-function buildReport(dir,{also=[],probes=[],field,editor}={}) {
+function buildReport(dir,{also=[],probes=[],duels=[],field,editor}={}) {
   const fieldPath=field||join(dir,'field.json')
   const editorPath=editor||join(dir,'editor.json')
   const ledger=existsSync(fieldPath)?read(fieldPath):null
@@ -128,17 +146,23 @@ function buildReport(dir,{also=[],probes=[],field,editor}={}) {
   const feedback=ownerSummary(dir)
   const panelFile=join(dir,'panel-summary.json')
   const panel=existsSync(panelFile)?read(panelFile):null
-  const html=reportPage({studies,probes:diagnostic,field:ledger,editor:plan,feedback,panel})
+  const pathsFile=join(dir,'trajectory-summary.json')
+  const trajectory=existsSync(pathsFile)?read(pathsFile):null
+  const comparisons=duels.map(verifiedDuel)
+  const html=reportPage({studies,probes:diagnostic,comparisons,field:ledger,editor:plan,feedback,panel,trajectory})
   const primary=studies[0]
   if(primary) {
     const owner=provisionOwner(dir,primary.manifest,primary.stats.rows,plan.real||[])
     writeFileSync(join(dir,'owner.html'),owner)
   }
-  const stats=[...studies,...diagnostic].map(({name,manifest,stats})=>{
+  const stats=[...studies,...diagnostic].map(({name,manifest,stats,sensitivity})=>{
     const {rows,groups,...rest}=stats
-    return {name,manifest:hash(manifest),...rest}
+    const deadlines=[60,120,240,360,480].filter(s=>s*1000<=manifest.deadlineMs)
+    const delivery=deadlines.map(seconds=>({seconds,...deliveryAt(rows,seconds)}))
+    return {name,manifest:hash(manifest),delivery,disagreement:splitVotes(rows),sensitivity,...rest}
   })
-  writeFileSync(join(dir,'summary.json'),JSON.stringify({stats,feedback},null,2)+'\n')
+  const headToHead=comparisons.map(({results,contrasts,...rest})=>rest)
+  writeFileSync(join(dir,'summary.json'),JSON.stringify({stats,feedback,headToHead},null,2)+'\n')
   writeFileSync(join(dir,'report.html'),html)
   return {file:join(dir,'report.html'),studyCount:studies.length,probeCount:diagnostic.length}
 }

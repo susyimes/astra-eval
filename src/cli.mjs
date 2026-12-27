@@ -7,6 +7,7 @@ import { runBatch } from './batch.mjs'
 import { evaluate } from './stats.mjs'
 import { issuePacket, accept, checkedKey } from './blind.mjs'
 import { auditWindows } from './field-review.mjs'
+import { inheritGuidance } from './guidance.mjs'
 import { inspectContext, runPacked } from './context.mjs'
 
 const help = [
@@ -16,18 +17,23 @@ const help = [
   'audit   --run R --from ISO --to ISO [--db PATH] [--readings FILE,FILE] [--notes FILE]',
   'panel   --run R --from ISO --to ISO [--db PATH]   (private local field packet)',
   'panel-score --run R --readings FILE,FILE',
+  'trajectory --run R --from ISO --to ISO [--db PATH]   (private candidate paths)',
+  'trajectory-score --run R --readings FILE,FILE',
   'probe   --run S --parent R --groups PAIR[,PAIR] --live [--workers 1]',
   'budget  --run S --parent R --groups PAIR[,PAIR] --turns 3 --live',
+  'duel    --run D --baseline R --candidate S --groups PAIR[,PAIR]',
+  'duel-score --run D [--readings FILE,FILE]',
   'blind   --run R --tag T --out FILE [--groups PAIR[,PAIR]] [--against TAG] [--singles]',
   'amend   --run R --sets SET --reason TEXT',
+  'sensitivity --run R --tags T1,T2 --readings FILE,FILE',
   'accept  --run R --tag T --reviewer J --file FILE',
   'agy     --run R --tag T --packet FILE --out FILE --live [--effort medium]',
   'status  --run R',
-  'report  --run R [--also R2] [--probes S1,S2] [--field FILE] [--editor FILE]',
+  'report  --run R [--also R2] [--probes S1,S2] [--duels D] [--field FILE] [--editor FILE]',
   'feedback --run R --file FILE',
   '配置 --root 指向已编译主脑。不会向主脑回写任何记录。只有带 --live 的 run、probe、budget 和 agy 会调用模型。'
 ].join('\n')
-const strings = ['run','sets','root','db','portfolio','from','to','readings','notes','turns','workers','arms','tag','out','file','reviewer','packet','effort','groups','against','parent','also','probes','field','editor','reason']
+const strings = ['run','sets','root','db','portfolio','from','to','readings','notes','turns','workers','arms','tag','tags','out','file','reviewer','packet','effort','groups','against','parent','also','probes','duels','baseline','candidate','field','editor','reason']
 const options=Object.fromEntries(strings.map(key=>[key,{type:'string'}]))
 for(const b of ['help','offline','live','singles','continue-timeouts']) options[b]={type:'boolean'}
 const csv = x=>x.split(',').map(name)
@@ -79,6 +85,19 @@ async function main() {
       log(result)
       return
     }
+    case 'trajectory': {
+      const {issueTrajectory}=await import('./trajectory.mjs')
+      log(issueTrajectory(join(dir,'trajectory'),{dbPath:resolve(v.db??join(root,'.agent-data','state.sqlite')),
+        portfolio:v.portfolio??'personal',from:need('from'),to:need('to')}))
+      return
+    }
+    case 'trajectory-score': {
+      const {scoreTrajectory}=await import('./trajectory.mjs')
+      const result=scoreTrajectory(join(dir,'trajectory'),need('readings').split(','))
+      save(join(dir,'trajectory-summary.json'),result)
+      log({counts:result.counts,consensus:result.consensus})
+      return
+    }
     case 'audit': {
       const dbPath=resolve(v.db??join(root,'.agent-data','state.sqlite'))
       ensure(existsSync(dbPath),'Ledger not found')
@@ -92,6 +111,7 @@ async function main() {
     case 'probe': {
       live()
       const r=await runPacked(root,runPath(need('parent')),dir,csv(need('groups')),Number(v.workers??1))
+      inheritGuidance(runPath(need('parent')),dir)
       log(r)
       if(r.failed || r.pending || r.stopped) process.exitCode=2
       return
@@ -100,20 +120,36 @@ async function main() {
       live()
       const {runBudget}=await import('./budget.mjs')
       const r=await runBudget(root,runPath(need('parent')),dir,csv(need('groups')),Number(need('turns')),Number(v.workers??1))
+      inheritGuidance(runPath(need('parent')),dir)
       log(r)
       if(r.failed || r.pending || r.stopped) process.exitCode=2
+      return
+    }
+    case 'duel': {
+      const {issueDuel}=await import('./duel.mjs')
+      log(issueDuel(dir,need('baseline'),need('candidate'),csv(need('groups'))))
+      return
+    }
+    case 'duel-score': {
+      const {resolveDuel}=await import('./duel.mjs')
+      log(resolveDuel(dir,v.readings?v.readings.split(','):[]))
       return
     }
     case 'blind': {
       const opts=v.against?checkedKey(dir,name(v.against)):null
       ensure(!opts||!v.groups,'Reversed order uses the original groups')
-      log(issuePacket(dir,need('tag'),resolve(need('out')),opts?{seed:opts.seed,reverse:!opts.reverse,only:opts.only,singles:opts.singles,lockedOut:opts.excluded}:
+      log(issuePacket(dir,need('tag'),resolve(need('out')),opts?{seed:opts.seed,reverse:!opts.reverse,only:opts.only,singles:opts.singles,lockedOut:opts.excluded,revision:opts.revision??1}:
         {only:v.groups?csv(v.groups):null,singles:!!v.singles}))
       return
     }
     case 'amend': {
       const {amend}=await import('./guidance.mjs')
       log(amend(dir,loadCases(need('sets')),need('reason')))
+      return
+    }
+    case 'sensitivity': {
+      const {saveSensitivity}=await import('./sensitivity.mjs')
+      log(saveSensitivity(dir,evaluate(dir),csv(need('tags')),need('readings').split(',')))
       return
     }
     case 'accept':
@@ -133,8 +169,8 @@ async function main() {
     }
     case 'report': {
       const {buildReport}=await import('./report.mjs')
-      log(buildReport(dir,{also:v.also?csv(v.also).map(runPath):[],probes:v.probes?csv(v.probes).map(runPath):[],
-        field:v.field,editor:v.editor}))
+      const {reportOptions}=await import('./report-config.mjs')
+      log(buildReport(dir,reportOptions(dir,v)))
       return
     }
     case 'feedback': {

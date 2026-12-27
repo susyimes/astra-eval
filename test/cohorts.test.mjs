@@ -100,3 +100,33 @@ test('diagnostic categories include failed answers and reject omissions and dupl
   assert.throws(()=>slices(data,[{ids:[ids[0]]}]))
   assert.throws(()=>slices(data,[{ids:[ids[0],ids[0]]}]))
 })
+
+test('masked earlier decisions ignore revisions only updated after the earlier cutoff',t=>{
+  const {dir,dbPath}=fixture(t)
+  const db=new DatabaseSync(dbPath)
+  try {
+    const revised={status:'finished',triggeredByCycleId:'private-id--120',finishedAt:'2028-01-01T05:59:00.000Z',
+      output:{decision:{supersedesPatrol:true,headline:'later-only',summary:'late'}}}
+    db.prepare("INSERT INTO dynamic_research_runs VALUES ('personal','deep--120',?,?)").run(split,JSON.stringify(revised))
+  } finally {db.close()}
+  issuePanel(dir,{dbPath,split,to,seed:'check'})
+  const q=read(join(dir,'packet.json')).questions
+  assert(!q.some(x=>x.headline==='later-only'))
+  assert(q.some(x=>x.headline==='raw-headline--120'))
+})
+
+test('diagnostics inherit an amended rubric, never alter an original answer or question',async t=>{
+  const {dir,cases,manifest}=await trial(t)
+  const {inheritGuidance,currentGuidance}=await import('../src/guidance.mjs')
+  const child=temp(t)
+  const variant={...manifest,parent:hash(manifest),variant:'max-turns-3'}
+  save(join(child,'manifest.json'),variant)
+  const revised=structuredClone(cases)
+  revised[1].rubric.change='保留真实约束并改变试验'
+  amend(dir,revised,'澄清约束')
+  assert.equal(inheritGuidance(dir,child).count,1)
+  assert.equal(inheritGuidance(dir,child).count,0)
+  assert.deepEqual(guidanceFor(variant,currentGuidance(child)),revised)
+  assert.deepEqual(read(join(child,'manifest.json')),variant)
+  assert.throws(()=>inheritGuidance(child,dir),/Wrong study/)
+})

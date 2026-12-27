@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { ROOT, ensure, hash, read, save, loadRun, resultFor, arms, name } from './core.mjs'
-import { projectDecision } from './engine.mjs'
+import { blindDecision } from './blind-view.mjs'
 import { embedded, page, topbar } from './page.mjs'
 
 export const realChoices = {unseen:'当时没看到',familiar:'知道了，没改变决定',changed:'让我改变了决定',saved:'帮我少做了事',cost:'反而多花了精力',unknown:'记不清'}
@@ -22,7 +22,7 @@ export function ownerSet(manifest,rows,real=[],seed=randomBytes(24).toString('he
     const {question,now,records}=cases.get(r.id)
     const key='Q'+(i+1)
     mapping.push({key,id:r.id,A,B,digests:arms.map(a=>hash(r[a]))})
-    return {key,now,question,records,A:projectDecision(r[A].decision),B:projectDecision(r[B].decision)}
+    return {key,now,question,records,A:blindDecision(r[A].decision),B:blindDecision(r[B].decision)}
   })
   const actual=real.map((r,i)=>{
     ensure(typeof r.when==='string' && typeof r.text==='string' && r.text.trim().length>0,'Invalid field decision')

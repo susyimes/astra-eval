@@ -16,7 +16,7 @@ const instruction = {
   note:'简短中文依据，概括关键决策，避免真名、账户、网址、路径、原文、ID 和数值。',
   format:{packetId:'原样照抄',rows:[{key:'题号',role:'monitor|choice|opening',bridge:'布尔值',falsifiable:'布尔值',note:'简短依据'}]}
 }
-const scrub = s=>String(s??'')
+export const scrub = s=>String(s??'')
   .replace(/(?:https?|file):\/\/[^\s，。！？；]+/giu,'[已隐去链接]')
   .replace(/[a-z]:[\\/][^\s，。！？；]+/giu,'[已隐去路径]')
   .replace(/[a-z0-9_.+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi,'[已隐去邮件]')
@@ -44,8 +44,8 @@ export function panelBallot({dbPath,portfolio='personal',split,to,seed=randomByt
       if(seen.has(row.run_id))continue
       seen.add(row.run_id)
       const p=JSON.parse(row.body),r=JSON.parse(row.research||'null')
-      const valid=r?.triggeredByCycleId===row.run_id && r?.status==='finished' && r.finishedAt>=p.at && r.finishedAt<=row.at &&
-        row.revised<to && r.output?.decision?.supersedesPatrol===true
+      const valid=r?.triggeredByCycleId===row.run_id && r?.status==='finished' && r.finishedAt>=row.instant && r.finishedAt<=row.at &&
+        row.revised<(row.at<split?split:to) && r.output?.decision?.supersedesPatrol===true
       const d=valid?r.output.decision:p.decision
       const view=Object.fromEntries(['headline','summary','actionPlan','strongestObjection','wouldReconsider','expected'].filter(k=>d?.[k]).map(k=>[k,scrub(d[k])]))
       ensure(view.headline && view.summary,'Missing patrol body')

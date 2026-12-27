@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { arms, ensure, groupCases, hash, loadRun, name, read, resultFor, save } from './core.mjs'
 import { currentGuidance, guidanceFor } from './guidance.mjs'
+import { blindDecision } from './blind-view.mjs'
 import { projectDecision } from './engine.mjs'
 
 export const axes = ['证据校准','决策取舍','长期视野','验证与改判','注意力和授权']
@@ -28,8 +29,9 @@ function permute(xs,seed) {
 }
 // Keep presentation content independent of operational logs. References in text are
 // intentionally retained when they affect readability or the factual quality of an answer.
-export function makeBundle(manifest, get, {only=null,seed=randomBytes(24).toString('hex'),reverse=false,singles=false,revision=2,amendment=null}={}) {
-  ensure(revision===1||revision===2,'Unknown blind protocol')
+export function makeBundle(manifest, get, {only=null,seed=randomBytes(24).toString('hex'),reverse=false,singles=false,revision=3,amendment=null}={}) {
+  ensure([1,2,3].includes(revision),'Unknown blind protocol')
+  const display=revision===3?blindDecision:projectDecision
   const selected = groupCases(guidanceFor(manifest,amendment)).filter(set=> !only || only.includes(set[0].pair ?? set[0].id))
   ensure(selected.length && (!only || only.length === selected.length), 'Unknown or repeated group')
   const groups=[], key=[], excluded=[]
@@ -52,7 +54,7 @@ export function makeBundle(manifest, get, {only=null,seed=randomBytes(24).toStri
       const {now,question,records,rubric} = c
       const timed=revision===1?records:records.map(r=>({...r,resultAt:new Date(Date.parse(r.at)+60000).toISOString()}))
       questions.push({q,now,question,records:timed,rubric,
-        A:projectDecision(values[a].decision),B:projectDecision(values[1-a].decision)})
+        A:display(values[a].decision),B:display(values[1-a].decision)})
       key.push({g,q,id:c.id,A:arms[a],B:arms[1-a],digests:values.map(hash)})
     }
     groups.push({g,questions})

@@ -41,6 +41,19 @@ try {
       await lab.scrollIntoViewIfNeeded()
       await page.evaluate(()=>document.querySelector('.lab').scrollIntoView({block:'start',behavior:'instant'}))
       await shot('lab')
+      for (const box of await page.locator('.wait-box').all()) {
+        const slider=box.locator('input')
+        const initial=await slider.inputValue()
+        for (const value of ['0',await slider.getAttribute('max'),initial]) {
+          await slider.fill(value)
+          const valid=await box.evaluate(el=>{
+            const cutoff=Number(el.querySelector('input').value)
+            return [...el.querySelectorAll('.wait-track')].every(row=>
+              parseInt(row.querySelector('span').textContent,10)===JSON.parse(row.dataset.times).filter(n=>n<=cutoff).length)
+          })
+          assert(valid,'Elapsed delivery totals')
+        }
+      }
       await lab.locator('button.toggle').click()
       assert.equal(await lab.locator('.case[data-alert="0"]:visible').count(),0)
       await lab.locator('button.toggle').click()
@@ -49,6 +62,13 @@ try {
       await checkWidth()
     }
     if(existsSync(join(dir,'owner.html'))) {
+      const jump=page.locator('.feedback-entry a')
+      if(await jump.count()){
+        await jump.click()
+        assert.equal(await page.locator('.actual').count(),1)
+        await checkWidth()
+        await goto('report.html')
+      }
       await goto('owner.html')
       await checkWidth()
       await shot('owner')

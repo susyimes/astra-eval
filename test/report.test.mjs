@@ -152,3 +152,72 @@ test('optional field-only report supports zero schedule records and unknown user
   assert(!existsSync(join(dir,'owner.html')))
   assert.doesNotMatch(readFileSync(result.file,'utf8'),/NaN|undefined|Infinity/)
 })
+
+test('local report settings retain field selection and comparison coverage, reject invalid relative paths',async t=>{
+  const {reportOptions}=await import('../src/report-config.mjs')
+  const d=dirFor(t)
+  save(join(d,'field-v2.json'),{})
+  save(join(d,'report-config.json'),{field:'field-v2.json',also:['more'],duels:['pair']})
+  const cfg=reportOptions(d,{probes:'test'})
+  assert.equal(cfg.field,join(d,'field-v2.json'))
+  assert(cfg.also[0].endsWith('more') && cfg.probes[0].endsWith('test') && cfg.duels[0].endsWith('pair'))
+  assert.throws(()=>reportOptions(d,{probes:'test,test'}),/Bad report list/)
+  assert.throws(()=>reportOptions(d,{also:'..'}),/Invalid identifier/)
+  const temp=dirFor(t)
+  save(join(temp,'report-config.json'),{field:'../unsafe.json'})
+  assert.throws(()=>reportOptions(temp),/Bad report data file/)
+})
+
+test('standard anonymous timestamps preserve instants, legacy packets, non-ISO and invalid dates',async t=>{
+  const {blindDecision}=await import('../src/blind-view.mjs')
+  const d=dirFor(t),src=m()
+  const when='2030-02-13T03:40:03.100Z'
+  const local='2030-02-13T11:40:03.100+08:00'
+  const run=(c,a)=>{
+    const r=engine(c,a)
+    r.decision.revisitAt=a==='astra'?local:when
+    return r
+  }
+  await runTrials(d,src,run,{log:()=>{}})
+  for(const revision of [2,3]){
+    const tag='time-'+revision
+    const f=join(d,tag+'.json')
+    issuePacket(d,tag,f,{revision,seed:'when'})
+    const q=read(f).groups[0].questions[0]
+    assert.equal(checkedKey(d,tag).revision,revision)
+    assert.equal(q.A.revisitAt===q.B.revisitAt,revision===3)
+    assert.equal(Date.parse(q.A.revisitAt),Date.parse(q.B.revisitAt))
+  }
+  for(const revisitAt of ['周五','2030-02-30T05:00:00Z','2030-02-11T17:45:00',null])
+    assert.equal(blindDecision({...engine(src.cases[0],'direct').decision,revisitAt}).revisitAt,revisitAt)
+  const {data}=ownerSet(src,evaluate(d).stats.rows)
+  assert(data.blind.every(q=>q.A.revisitAt===local&&q.B.revisitAt===local))
+})
+
+test('sensitivity check verifies complete coverage, reverse ordering and separate storage',async t=>{
+  const dir=dirFor(t),manifest=m()
+  const {saveSensitivity,loadSensitivity}=await import('../src/sensitivity.mjs')
+  await runTrials(dir,manifest,engine,{log:()=>{}})
+  const files=[]
+  for(const [idx,tag] of ['primary-a','primary-b','s1','s2'].entries()) {
+    const file=join(dir,tag+'.json')
+    issuePacket(dir,tag,file,{revision:idx<2?2:3,seed:'fixed',reverse:idx%2===0})
+    const vote=validVote(read(file))
+    vote.items[0].why+=' '+tag
+    if(idx<2)accept(dir,tag,'judge-'+idx,vote)
+    else {
+      const output=join(dir,'answer-'+tag+'.json')
+      save(output,vote)
+      files.push(output)
+    }
+  }
+  const study=evaluate(dir)
+  assert.throws(()=>saveSensitivity(dir,study,['s1','s1'],files),/distinct/)
+  assert.throws(()=>saveSensitivity(dir,study,['s2','s1'],files),/Wrong packet/)
+  const result=saveSensitivity(dir,study,['s1','s2'],files)
+  assert.equal(result.same,2)
+  assert.deepEqual(result,loadSensitivity(dir,study))
+  assert.equal(evaluate(dir).stats.reviewers.length,2)
+  const summary=buildReport(dir)
+  assert.match(readFileSync(summary.file,'utf8'),/复查时间统一/)
+})

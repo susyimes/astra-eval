@@ -23,8 +23,8 @@ function slices(study,bins) {
 function sliceTable(study,bins) {
   if(!bins) return ''
   const by=slices(study,bins)
-  return `<div class="cohort panel pad"><div class="scroll"><table><thead><tr><th>按题型查看</th><th>主脑交卷</th><th>直答交卷</th><th>主脑超时</th><th>主脑复判通过</th><th>主脑操作中位数</th></tr></thead>
-  <tbody>${by.map(({name,astra:a,direct:d})=>`<tr><td>${e(name)}</td><td>${a.answered} / ${a.n}</td><td>${d.answered} / ${d.n}</td><td>${a.timeout}</td><td>${a.countercheck} / ${a.answered}</td><td>${fmt(a.operations)}</td></tr>`).join('')}</tbody></table></div>
+  return `<div class="cohort panel pad"><div class="scroll"><table><thead><tr><th>按题型查看</th><th>主脑交卷</th><th>直答交卷</th><th>主脑超时</th><th>主脑完成复判</th><th>主脑操作中位数</th></tr></thead>
+  <tbody>${by.map(({name,astra:a,direct:d})=>`<tr><td>${e(name)}</td><td>${a.answered} / ${a.n}</td><td>${d.answered} / ${d.n}</td><td>${a.timeout}</td><td>${a.answered?a.countercheck+' / '+a.answered:'—'}</td><td>${fmt(a.operations)}</td></tr>`).join('')}</tbody></table></div>
   <p class="muted">按题意事后分组，覆盖每题一次。操作数包括已留存的失败尝试。复判指有效答卷中首次独立核对有成功记录，未做复判不直接扣分。</p></div>`
 }
 function panelSection(field,panel) {

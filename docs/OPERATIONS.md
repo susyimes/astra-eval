@@ -46,6 +46,18 @@ node src/cli.mjs report --run daily
 
 若另有当窗原始逐条判读，可在首次 `audit` 命令加 `--readings .local/a.json,.local/b.json`。各文件为完整数组，每项 `at` 取巡查原始 UTC 时间，`role` 取 `monitor`、`choice` 或 `opening`，`bridge` 和 `falsifiable` 为布尔值，`note` 为简短依据。不要重复使用同一份判读。
 
+### 后台假设追踪
+
+以下两步与 `audit` 使用同一窗口。只抽取独立重选、研究选题和静默结论的主脑文本。即使做过基本去标识，题包仍包含个人工作背景。先在本机检查，交给各自没有看过原始过程的评审，分别按包内 `instruction.format` 作答。第二条命令在两份独立作答后执行。
+
+```powershell
+node src/cli.mjs trajectory --run daily --db $db --from $start --to $end
+node src/cli.mjs trajectory-score --run daily --readings .local/path-A.json,.local/path-B.json
+node src/cli.mjs report --run daily
+```
+
+原包在 `runs/daily/trajectory/packet.json`。不要把 `map.json` 交给评审。结果只写入本次运行的 `trajectory-summary.json`。若选择的时间窗没有可唯一匹配的完整静默研究，保留提取结果，不计算去向比例。
+
 ## 三　模型实验
 
 ```powershell
@@ -86,6 +98,16 @@ node src/cli.mjs agy --run pilot --tag r2 --packet .local/r2/packet.json --out .
 
 若运行结束发现评分说明与事实冲突，在发卷前只修改题集的 `rubric`，再运行 `node src/cli.mjs amend --run pilot --sets frontier --reason '说明具体更正原因'`。程序核验除评分之外的所有字段一致，保留原始清单。受影响的旧卷不可直接混入新成绩。首轮曾因缺少回执时间重评，账本 `corrections.json` 绑定新旧评审摘要并保留原判。
 
+### 复核展示格式的影响
+
+新版盲评包和本人盲选页自动把有效的 `revisitAt` 转为东八区。历史包按原协议复核。若想在已有双评题上另请两位读者进行敏感性检查，重发一对新标签，覆盖全部已双评题，按顺序提供两份结果。不要用 `accept` 把这些票混入主评审。
+
+```powershell
+node src/cli.mjs blind --run pilot --tag mask1 --groups echo,booth --out .local/m1/packet.json
+node src/cli.mjs blind --run pilot --tag mask2 --against mask1 --out .local/m2/packet.json
+node src/cli.mjs sensitivity --run pilot --tags mask1,mask2 --readings .local/m1/verdict.json,.local/m2/verdict.json
+```
+
 ## 五　条件对照与反馈
 
 ```powershell
@@ -95,6 +117,26 @@ node src/cli.mjs report --run pilot --probes wide,small
 ```
 
 额外题集用另一个运行名后，可用 `--also` 并排显示。`--field` 合并已有本机账本，`--editor` 读取本地编辑说明。请核对其中的标题、归因说明和时限假设都对应当前证据。不同诊断条件的成功答案不能拿来覆盖主实验。若要诊断答卷的质量，使用对应运行名另做匿名评审。
+
+### 两次主脑运行直接比较
+
+诊断会复用原始直答。要直接比较两份主脑答案，需要另外发一对匿名卷。先完成以下示例中 `pilot` 和 `small` 的指定组。使用 `duel` 时，候选和原版的题面、评分依据、托付、时限和模型设置必须相同。真正的版本对比也可以将另一次基准运行作为候选，用 `--also` 一并展示。
+
+```powershell
+node src/cli.mjs duel --run version-check --baseline pilot --candidate small --groups ferry
+node src/cli.mjs duel-score --run version-check --readings .local/d1.json,.local/d2.json
+node src/cli.mjs report --run pilot --probes small --duels version-check
+```
+
+第一步只准备材料。评审分别阅读 `runs/version-check/reader-1/packet.json` 和 `reader-2/packet.json`，按包内格式独立作答后，再运行第二步。若没有共同完成的题，第一步会报告 `readers: 0`，第二步省略 `--readings`。只描述交付差异。答案或评分说明发生变化会导致核验失败。
+
+若希望再次生成报告时自动加载其他研究，可在 `runs/pilot/report-config.json` 保存以下形式的配置。字段可省略，命令行优先。文件名仅指当前运行目录内的 JSON。首次实测在本机保存了相应配置，以后执行 `node src/cli.mjs report --run winter` 即可更新总报告。
+
+```json
+{"probes":["small"],"duels":["version-check"],"also":[]}
+```
+
+### 本人反馈
 
 打开 `runs/pilot/owner.html` 后，选择会保留在当前浏览器本机存储中。如果浏览器不允许本地存储，请在关闭页面前导出。主持人可以通过 `editor.json` 的 `real` 提供一组只有 `when` 和 `text` 的中性判断摘述，供本人确认是否看到及实际影响。模拟偏好与实际反馈分别保存。
 

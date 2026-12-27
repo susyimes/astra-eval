@@ -55,6 +55,11 @@ test('sealed historical comparisons separate delivery from notes, reservations, 
   assert.equal(run().cases,1)
   const result=loadStrategy(dir)
   const page=strategySection(result,['<img>'])
+  const interrupted=structuredClone(result)
+  interrupted.rows[0].prior.patrolDelivered=false
+  const paired=strategySection(interrupted)
+  assert.match(paired,/原版巡查调用 3 次，未交卷。新版巡查调用 3 次，已交卷/)
+  assert.match(paired,/预留复判/)
   assert.ok(!page.includes('<img>')&&!page.includes(hidden))
   assert.match(page,/原题单独结案/)
   assert.match(page,/两次盲评都选了新版/)

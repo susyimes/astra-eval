@@ -101,6 +101,8 @@ div.panel>details{border-top:1px solid var(--border);padding-top:12px}
 .detail-card[open]{padding-bottom:20px}
 .detail-card>summary{padding:17px 0}
 .scroll{overflow:auto}
+.scroll:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.scroll-hint{display:block;font-size:12px;line-height:1.5;margin:0 0 7px;text-align:right}
 table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}
 td,th{text-align:right;padding:11px 14px;border-bottom:1px solid var(--border)}
 th{background:#edf2ec;color:var(--green)}

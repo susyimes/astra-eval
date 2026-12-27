@@ -6,7 +6,7 @@ import { evaluate } from './stats.mjs'
 import { linkDiagnostic } from './context.mjs'
 import { provisionOwner, ownerSummary } from './owner.mjs'
 import { esc as e, page, topbar, clockCN, fmt } from './page.mjs'
-import { initWait, deliveryAt, splitVotes, pairedAttention } from './delivery.mjs'
+import { initWait, deliveryAt, splitVotes, pairedAttention, combinedView, combinedPanel } from './delivery.mjs'
 import { loadSensitivity } from './sensitivity.mjs'
 import { verifiedDuel } from './duel.mjs'
 import { duelSection } from './duel-view.mjs'
@@ -116,6 +116,23 @@ function methodSection(studies,field,editor) {
     </div></section>`
 }
 function toggleCases(){
+  const tables=new ResizeObserver(entries=>{
+    for (const {target} of entries) {
+      const large=target.clientWidth>0 && target.scrollWidth>target.clientWidth+1
+      target.previousElementSibling.hidden=!large
+      target.tabIndex=large?0:-1
+    }
+  })
+  for(const el of document.querySelectorAll('.scroll')){
+    const hint=document.createElement('small')
+    hint.className='muted scroll-hint'
+    hint.hidden=true
+    hint.textContent='左右滑动可查看完整表格 →'
+    el.before(hint)
+    el.setAttribute('role','region')
+    el.setAttribute('aria-label',el.querySelector('th')?.textContent||'数据表格')
+    tables.observe(el)
+  }
   for (const b of document.querySelectorAll('.toggle')) b.addEventListener('click',()=>{
     const active=b.getAttribute('aria-pressed')!=='true'
     b.setAttribute('aria-pressed',String(active));b.textContent=active?'查看全部题目':'只看异常或分歧'
@@ -127,15 +144,16 @@ function toggleCases(){
   })
 }
 function reportPage({studies,probes=[],comparisons=[],field,editor={},feedback,panel,trajectory}) {
+  const combined=combinedView(studies)
   const links=[['top','总览']]
   if(field)links.push(['field','运行'])
-  if(studies.length)links.push(['lab0','盲评'])
+  if(studies.length)links.push([combined?'all-trials':'lab0','盲评'])
   if(probes.length||editor.timing||editor.experiment||editor.diagnostics?.length)links.push(['diagnosis','诊断'])
   links.push(['method','口径'])
   const top=studies.length?topbar(links,'亲自判断','owner.html'):topbar(links,'查看口径','#method')
-  const html=top+'<main id="top">'+hero(field,editor,studies[0]?.stats)+editorial(editor)+
+  const html=top+'<main id="top">'+hero(field,editor,studies[0]?.stats,combined?.summary)+editorial(editor)+
     (field&&studies.length&&editor.real?.length?'<div class="feedback-entry"><a href="owner.html#actual">我想记录哪条建议真的帮到了我 →</a></div>':'')+
-    (field?fieldSection(field,editor)+trajectorySection(field,trajectory,editor.paths)+panelSection(field,panel):'')+studies.map((x,i)=>caseSection(x,{...editor.labs?.[i],labels:editor.labels},i)).join('')+
+    (field?fieldSection(field,editor)+trajectorySection(field,trajectory,editor.paths)+panelSection(field,panel):'')+combinedPanel(combined)+studies.map((x,i)=>caseSection(x,{...editor.labs?.[i],labels:editor.labels,compact:!!combined},i)).join('')+
     diagnosticSection(studies,probes,editor)+duelSection([...studies,...probes],comparisons,editor)+opportunity(editor)+feedbackSection(feedback)+methodSection([...studies,...probes],field,editor)+
     '<footer><span>Astra Eval　·　本机独立评测</span><a href="#top">回到开头 ↑</a></footer></main>'
   return page('主脑表现',html,'('+toggleCases.toString()+')();('+initWait.toString()+')()')
@@ -165,7 +183,7 @@ function render(dir,{also=[],probes=[],duels=[],field,editor}={},readOnly=false)
     return {name,manifest:hash(manifest),delivery,pairedAttention:pairedAttention(rows),disagreement:splitVotes(rows),sensitivity,...rest}
   })
   const headToHead=comparisons.map(({results,contrasts,...rest})=>rest)
-  const files={'report.html':html,'summary.json':JSON.stringify({stats,feedback,headToHead},null,2)+'\n'}
+  const files={'report.html':html,'summary.json':JSON.stringify({stats,overall:combinedView(studies)?.summary,feedback,headToHead},null,2)+'\n'}
   if(owner) files['owner.html']=owner
   return {files,studies,diagnostic,comparisons}
 }

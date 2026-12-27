@@ -39,3 +39,28 @@ test('paired interruption choices and summary lengths omit one-sided non-answers
   assert.deepEqual(pairedAttention(rows),{n:3,bothNotify:1,bothQuiet:1,onlyAstra:1,onlyDirect:0,
     astraLength:2,directLength:3,lengthDelta:0})
 })
+
+test('overall view combines only disjoint same-build base studies and keeps timeout losses out of preferences',async()=>{
+  const {combinedView,combinedPanel}=await import('../src/delivery.mjs')
+  const {loadCases}=await import('../src/core.mjs')
+  const samples=loadCases('studio')
+  const good={ok:true,decision:{headline:'先查',summary:'等证据',notify:false},seconds:100}
+  const study=(name,cases)=>({name,manifest:{cases,turns:6,deadlineMs:480000,build:{buildHash:'1'}},
+    stats:{rows:cases.map(c=>({id:c.id,astra:{...good,seconds:220},direct:good,votes:[{},{}],pick:'tie'}))}})
+  const a=study('one',samples.slice(0,2)),b=study('two',samples.slice(2,4))
+  b.stats.rows[0]={astra:{ok:false,issue:'timeout'},direct:good,votes:[],pick:'unrated'}
+  const combined=combinedView([a,b])
+  assert.equal(combined.summary.n,4)
+  assert.deepEqual(combined.summary.delivered,{astra:3,direct:4})
+  assert.equal(combined.summary.pairedTimeDelta,120)
+  assert.equal(combined.summary.preferences.tie,3)
+  assert.equal(combined.summary.preferences.direct,0)
+  assert.match(combinedPanel(combined),/4 题里，主脑交了 3 题/)
+  assert.equal(combinedView([a,a]),null)
+  const duplicate=structuredClone(b)
+  duplicate.manifest.cases[0]={...samples[0],id:'renamed',pair:'another'}
+  assert.equal(combinedView([a,duplicate]),null)
+  for(const extra of [{variant:'d'}, {turns:7},{build:{buildHash:'2'}}, {deadlineMs:10000}]){
+    assert.equal(combinedView([a,{...b,manifest:{...b.manifest,...extra}}]),null)
+  }
+})

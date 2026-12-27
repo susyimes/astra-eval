@@ -17,7 +17,7 @@ function meter(r) {
 function metric(title,value,note,accent='') {
   return `<div class="metric ${accent}"><span>${e(title)}</span><strong>${e(value)}</strong><small>${e(note)}</small></div>`
 }
-function hero(field,editor,summary) {
+function hero(field,editor,summary,overall) {
   const r=field?.ratings
   const title=editor.title || (field ? '从实际判断看主脑表现' : '主脑在什么情况下更有用？')
   const intro=editor.subtitle || (field ? '这里分别记录巡查结果、判断内容和后续反馈。' : '用相同的托付和事件记录，比较归档巡查与同一配置的单次直答。')
@@ -30,7 +30,7 @@ function hero(field,editor,summary) {
     (field?`<div class="metrics">
     ${metric('正式调度完成',field.current.schedule.completed+' / '+field.current.schedule.recorded,'按有记录的检查计数')}
     ${metric('即时提醒',field.current.patrol.notified+' 次',field.delivered.included+' 轮另被收入简报')}
-    ${metric('首套题双方交卷',summary?summary.paired+' / '+summary.n:'未测试',summary?'两边均提交有效答卷':'本次只看正式账本')}
+    ${overall?metric('主脑原题交卷',overall.delivered.astra+' / '+overall.n,'直答 '+overall.delivered.direct+' / '+overall.n+'　复测另计'):metric('首套题双方交卷',summary?summary.paired+' / '+summary.n:'未测试',summary?'两边均提交有效答卷':'本次只看正式账本')}
     ${metric('能归因的实际收益','未知','手动收口不能证明改变决策','warm')}
     </div>`:'')
 }

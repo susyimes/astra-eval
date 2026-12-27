@@ -36,14 +36,14 @@ function caseSection({manifest:raw,stats:s,context=[],displayCases,amendment,sen
     ${metric('直答有效交卷',d.returned+' / '+s.n,variant?'复用原始答卷':'失败 '+d.failed+'，待完成 '+d.missing)}
     ${metric('同题用时差',s.pairedTimeDelta==null?'—':(s.pairedTimeDelta>0?'+':'')+Math.round(s.pairedTimeDelta)+' 秒','各题主脑减直答的中位数')}
     ${metric('双方完成且已双评',n+' / '+s.n,'覆盖 '+s.groupCovered+' / '+s.groupCount+' 个完整题组')}</div>
-    ${deliveryBox({manifest,stats:s},idx)}
+    ${cfg.compact?'':deliveryBox({manifest,stats:s},idx)}
     ${sliceTable({manifest,stats:s},cfg.bins)}
     ${n?`<div class="two overview"><article class="panel pref"><div class="eyebrow">逐题盲选 · 多数意见</div>
       <h3>主脑 ${vote.astra}　直答 ${vote.direct}</h3>
       <ul class="legend">${legendBar(vote.astra,n,'choice','主脑')}${legendBar(vote.direct,n,'direct','直答')}${legendBar(vote.tie,n,'monitor','相当')}${legendBar(vote.neither,n,'opening','均不采用')}${legendBar(vote.mixed,n,'unknown','评审分歧')}</ul>
       <p class="muted">${s.unanimous}/${n} 题获得一致选择。${vote.mixed?`分歧中，${split.soft} 题有评审判相当、也有人选一边，${split.opposite} 题出现相反偏好。${split.other?`另有 ${split.other} 题存在其他分歧。`:''}`:''}成对题共用背景。把分歧中的票也计入，按完整题组的净偏好计算，主脑领先 ${s.groupTally.astra} 组，直答领先 ${s.groupTally.direct} 组，${s.groupTally.tie} 组持平。</p></article>
       ${dimensions(s)}</div>`:'<p class="muted">交卷结果先展示，未形成两份评审的题不参与偏好统计。</p>'}
-    ${attentionPanel(s.rows)}
+    ${cfg.compact?'':attentionPanel(s.rows)}
     <div class="case-header"><h3>逐题核验</h3><span class="muted">用时按主脑 / 直答排列</span><button class="link toggle" type="button" aria-pressed="false">只看异常或分歧</button></div>
     <div class="panel case-list">${s.rows.map((r,i)=>caseDetails(r,manifest.cases.find(c=>c.id===r.id),i,labels,context.find(x=>x.id===r.id))).join('')}
     <p hidden class="empty">没有异常或分歧。</p></div>${judges(s,manifest,labels)}${sensitivitySection(sensitivity)}${amendment?`<p class="muted">评分说明更新　${e(amendment)}</p>`:''}

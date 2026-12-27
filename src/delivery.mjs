@@ -1,5 +1,5 @@
 import { median } from './stats.mjs'
-import { ensure } from './core.mjs'
+import { asScenario,ensure,hash } from './core.mjs'
 import { esc as e,fmt } from './page.mjs'
 
 // Preserve all attempts in the denominator. The slider never reruns a model.
@@ -82,4 +82,50 @@ export function initWait() {
     input.addEventListener('input',update)
     update()
   }
+}
+
+// Only combine disjoint base cases run on the same build with the same time and
+// turn constraints. Reused controls and re-runs remain in the diagnostic section.
+export function combinedView(studies) {
+  if(studies.length<2)return null
+  const m=studies[0].manifest
+  if(!m.build?.buildHash||!Number.isFinite(m.deadlineMs))return null
+  if(studies.some(({manifest:x})=>x.variant||x.deadlineMs!==m.deadlineMs||
+    x.turns!==m.turns||hash(x.build)!==hash(m.build)))return null
+  const cases=studies.flatMap(s=>s.manifest.cases)
+  if(new Set(cases.map(c=>c.id)).size!==cases.length||
+    new Set(cases.map(c=>hash(asScenario(c)))).size!==cases.length)return null
+  const pairs=studies.flatMap(s=>[...new Set(s.manifest.cases.map(c=>c.pair).filter(Boolean))])
+  if(new Set(pairs).size!==pairs.length)return null
+  const rows=studies.flatMap(s=>s.stats.rows)
+  const paired=rows.filter(r=>r.astra?.ok&&r.direct?.ok)
+  const clock=paired.filter(r=>Number.isFinite(r.astra.seconds)&&Number.isFinite(r.direct.seconds))
+  const graded=paired.filter(r=>r.votes.length>=2)
+  const choice=k=>graded.filter(r=>r.pick===k).length
+  const valid=arm=>rows.filter(r=>r[arm]?.ok).length
+  const summary={
+    sets:studies.map(s=>s.name),n:rows.length,turns:m.turns,deadlineMs:m.deadlineMs,
+    delivered:{astra:valid('astra'),direct:valid('direct')},
+    missing:rows.filter(r=>!r.astra||!r.direct).length,
+    paired:paired.length,timed:clock.length,graded:graded.length,
+    pairedTimeDelta:median(clock.map(r=>r.astra.seconds-r.direct.seconds)),
+    preferences:Object.fromEntries(['astra','direct','tie','neither','mixed'].map(k=>[k,choice(k)])),
+    disagreement:splitVotes(graded),attention:pairedAttention(rows),
+    delivery:[60,120,240,360,480].filter(t=>t*1000<=m.deadlineMs).map(seconds=>({seconds,...deliveryAt(rows,seconds)}))
+  }
+  return {summary,manifest:m,stats:{rows}}
+}
+
+export function combinedPanel(view) {
+  if(!view)return ''
+  const {summary:s}=view
+  const v=s.preferences
+  const timing=s.pairedTimeDelta==null?'':s.pairedTimeDelta===0?'同题耗时差的中位数为零。':
+    '逐题比较，主脑'+(s.pairedTimeDelta>0?'多用':'少用')+'的时间中位数为 '+Math.round(Math.abs(s.pairedTimeDelta))+' 秒。'
+  const grade=s.graded?`<p>两位以上评审都看过的 ${s.graded} 题中，按多数意见，${v.astra} 题选主脑，${v.direct} 题选直答，${v.tie} 题相当，${v.neither} 题均不采用，${v.mixed} 题有分歧。${s.disagreement.soft?'其中有 '+s.disagreement.soft+' 题是一位评审判相当，另一位有所偏好。':''}</p>`:''
+  return `<section id="all-trials"><div class="eyebrow">同一构建 · 原始对照</div><h2>等多久能拿到判断？</h2>
+    <p class="deck">${s.n} 题里，主脑交了 ${s.delivered.astra} 题，直答交了 ${s.delivered.direct} 题。双方均交卷 ${s.paired} 题。${timing}</p>
+    ${deliveryBox(view,'All')}${grade}
+    <p class="muted">这里只合并同一设置下的 ${s.sets.length} 套互不重复的原题。题源和评审不同，组内案例有关联。分歧和缺答不判负，诊断复测另列。下方分别展示各套题。</p>
+    ${attentionPanel(view.stats.rows)}</section>`
 }

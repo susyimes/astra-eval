@@ -186,9 +186,12 @@ node src/cli.mjs report --run pilot
 node ../god-core-agent/test/astra-autonomy-review.mjs .local/new.json --against .local/old.json --live
 node ../god-core-agent/test/astra-autonomy-review.mjs .local/new.json --against .local/old.json --decode > .local/readings.jsonl
 node src/cli.mjs strategy --run next --baseline .local/old --candidate .local/new --groups sample1,sample2 --readings .local/readings.jsonl
+node src/cli.mjs evidence --run next --baseline .local/old --candidate .local/new --groups sample1,sample2 --days 7
 node src/cli.mjs report --run next
 node src/cli.mjs verify --run next
 ```
+
+可选的 `evidence` 要使用同一组原始回放和同样的题序。它重新验证两边的源文件，将不含原文和编号的计数写入 `evidence.json`，并绑定已封存的战略比较。原实验没有事件时刻或未保留读取、引文记录时，不可补猜。可指定正整数天数，默认 7 天。改变窗口请使用另一运行目录。生成报告时自动读取，`verify` 核验本地摘要。重查原始证据时重新运行同一条 `evidence` 命令。
 
 `--readings` 也可指向多个逗号分隔的解码文件。省略时只统计回放行为。主报告内的 `strategy.json` 一次封存，原题正文、用户原话、拨款理由和评语都不复制进去。可在本地 `editor.json` 按题组顺序配置 `strategyLabels`。重新执行相同的 `strategy` 命令会对照源文件与封存摘要，`verify` 只重验本地摘要和生成页面。问卷来源和评审身份的真实性仍依赖原始实验记录。
 

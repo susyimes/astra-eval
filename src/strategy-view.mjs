@@ -3,7 +3,26 @@ import {ensure,hash} from './core.mjs'
 
 const topics={answered:'回应',partial:'部分回应',different:'转向别题',absent:'缺答'}
 const choices={prior:'原版',candidate:'新版',tie:'并列',unknown:'无法比较'}
-export function strategySection(data,labels=[],notes=[]) {
+// Only validated counts reach the report, never the evidence text or IDs.
+export function evidencePanel(summary) {
+  if(!summary)return ''
+  const {prior,candidate,days,paired,cases}=summary
+  const ratio=b=>b.dated?b.within+' / '+b.dated:'—'
+  const rows=(label,s)=>[['调阅',s.reads],['引用',s.cited]].map(([stage,b])=>
+    '<tr><td>'+label+' · '+stage+'</td><td>'+ratio(b.all)+'</td><td>'+ratio(b.owner)+
+    '</td><td>'+ratio(b.work)+'</td><td>'+ratio(b.other)+'</td><td>'+(b.all.total-b.all.dated)+
+    '</td><td>'+b.unidentified.total+'</td></tr>').join('')
+  const stages=(label,x)=>label+'有 '+x.unfinished+' 项研究超时未结案，其中 '+x.drafted+' 项留有草稿，'+x.reviewed+' 项能对应到复核意见。'
+  return `<div class="panel pad"><h3>从调阅到引用，证据有多新？</h3>
+    <p>${cases} 个场景里，双方都交付战略判断的有 ${paired} 个。${paired?'只比较这些场景。表中是近 '+days+' 天的条数与有事件时间的总条数。':'暂时没有可配对的记录。'}</p>
+    ${paired?`<div class="scroll"><table><thead><tr><th>版本与阶段</th><th>合计</th><th>本人原话</th><th>执行回执</th><th>其他观察</th><th>无事件时间</th><th>来源未识别</th></tr></thead>
+    <tbody>${rows('原版',prior)}${rows('新版',candidate)}</tbody></table></div>
+    <p class="muted">调阅只看已交付研究记录的读取，引用只数结论直接列出的版本。按场景和阶段分别去重。未识别来源与无事件时间的记录分开列示，不进比例。公开网页不计入这里的个人记录。资料新旧本身不能判断取舍是否正确。</p>`:''}
+    <details><summary>超时前做到了哪一步？</summary><p>以下统计全部 ${cases} 个场景。${stages('原版',prior)}${stages('新版',candidate)}复核意见可能反对原稿。未交付的内容不计作结论。</p></details>
+    </div>`
+}
+
+export function strategySection(data,labels=[],notes=[],evidence) {
   if(!data)return ''
   const judged=data.rows.every(r=>r.reviews.length===2)
   const side=(label,s,reviews)=>`<tr><td>${label}</td><td>${s.calls}</td>
@@ -40,5 +59,6 @@ export function strategySection(data,labels=[],notes=[]) {
     <h2>换题后，原问题还在吗？</h2>
     <p class="deck">两版都能自主分配和重开原题。结案只统计已交付的判断与静默结论。原题可以在主研究中回答，也可单独启动。交接保留转向理由、检验方法和重开条件，单独计数。</p>
     ${cases}
+    ${evidencePanel(evidence)}
     <p class="muted">历史回放与情境题分别计数。战略调用含分配本身。实际复判按留有复核稿的研究项计。研究者可以调整分配时的预留安排。短横线表示缺少相应记录。${judged?'盲评两次，顺序相反，仅比较当轮可交付的内容。':''}这组材料不能验证真实采纳、付费或未来效果。</p></section>`
 }

@@ -15,6 +15,7 @@ const help = [
   'check   [--sets studio,frontier] [--root ../god-core-agent] [--offline]',
   'run     --run R --sets studio,frontier --live [--workers 2] [--arms astra,direct] [--continue-timeouts]',
   'strategy --run R --baseline DIR --candidate DIR --groups ID,ID [--readings DECODED.jsonl]',
+  'evidence --run R --baseline DIR --candidate DIR --groups ID,ID [--days 7]',
   'audit   --run R --from ISO --to ISO [--db PATH] [--readings FILE,FILE] [--notes FILE]',
   'panel   --run R --from ISO --to ISO [--db PATH]   (private local field packet)',
   'panel-score --run R --readings FILE,FILE',
@@ -36,7 +37,7 @@ const help = [
   'feedback --run R --file FILE',
   '配置 --root 指向已编译主脑。不会向主脑回写任何记录。只有带 --live 的 run、probe、budget 和 agy 会调用模型。'
 ].join('\n')
-const strings = ['run','sets','root','db','portfolio','from','to','readings','notes','turns','workers','arms','tag','tags','out','file','reviewer','packet','effort','groups','against','parent','also','probes','duels','references','baseline','candidate','field','editor','reason']
+const strings = ['run','sets','root','db','portfolio','from','to','readings','notes','turns','workers','arms','tag','tags','out','file','reviewer','packet','effort','groups','against','parent','also','probes','duels','references','baseline','candidate','field','editor','reason','days']
 const options=Object.fromEntries(strings.map(key=>[key,{type:'string'}]))
 for(const b of ['help','offline','live','singles','continue-timeouts']) options[b]={type:'boolean'}
 const csv = x=>x.split(',').map(name)
@@ -105,6 +106,11 @@ async function main() {
       const {strategyAudit}=await import('./strategy.mjs')
       log(strategyAudit(dir,resolve(need('baseline')),resolve(need('candidate')),csv(need('groups')),
         v.readings?v.readings.split(','):[]))
+      return
+    }
+    case 'evidence': {
+      const {evidenceAudit}=await import('./evidence.mjs')
+      log(evidenceAudit(dir,resolve(need('baseline')),resolve(need('candidate')),csv(need('groups')),Number(v.days??7)))
       return
     }
     case 'audit': {

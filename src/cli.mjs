@@ -14,6 +14,7 @@ const help = [
   'Astra Eval  ·  Node 24+',
   'check   [--sets studio,frontier] [--root ../god-core-agent] [--offline]',
   'run     --run R --sets studio,frontier --live [--workers 2] [--arms astra,direct] [--continue-timeouts]',
+  'horizon --run R --root PRIVATE_TRIAL_DIR [--offline]   (matched A/B/C, --offline for outcomes before judging)',
   'strategy --run R --baseline DIR --candidate DIR --groups ID,ID [--readings DECODED.jsonl]',
   'evidence --run R --baseline DIR --candidate DIR --groups ID,ID [--days 7]',
   'audit   --run R --from ISO --to ISO [--db PATH] [--readings FILE,FILE] [--notes FILE]',
@@ -100,6 +101,12 @@ async function main() {
       const result=scoreTrajectory(join(dir,'trajectory'),need('readings').split(','))
       save(join(dir,'trajectory-summary.json'),result)
       log({counts:result.counts,consensus:result.consensus})
+      return
+    }
+    case 'horizon': {
+      const {horizonAudit}=await import('./horizon.mjs')
+      const report=horizonAudit(resolve(need('root')),dir,{judged:!v.offline})
+      log({cases:report.rows.length,digest:report.digest,summary:report.summary})
       return
     }
     case 'strategy': {
